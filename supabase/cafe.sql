@@ -1,28 +1,32 @@
 -- ร้านเครื่องดื่ม (Cafe) — ร้านเดียวที่ทุกคนในห้องนั่งเล่นช่วยกันทำ
 -- รันใน Supabase SQL Editor (รันซ้ำได้) ตารางและฟังก์ชันขึ้นต้นด้วย cafe_ ไม่แตะของเกมอื่น
 -- ลูกค้า (เวลามา/เวลากลับ/เมนู) สร้างฝั่งเซิร์ฟเวอร์ตอนเปิดร้าน ทุกเครื่องเห็นลูกค้าคนเดียวกัน
--- การให้คะแนน/แต้ม/ซื้อของทำฝั่งเซิร์ฟเวอร์ ยกเว้นความแม่นของการปั่น (มาจากเครื่องคนเล่น)
+-- การให้คะแนน/แต้ม/ซื้อของทำฝั่งเซิร์ฟเวอร์ ยกเว้นระดับที่เท/ความแม่นการปั่น/ระดับวิปครีม (มาจากเครื่องคนเล่น)
 -- ผู้เล่นเป็น guest (player_id จาก localStorage) เหมือนเกมอื่น เพื่อนที่ตั้งใจโกงเรียก RPC ตรงได้
 
 -- ---------------------------------------------------------------- ข้อมูลของในร้าน
--- cat: base (ฐานเครื่องดื่ม เลือก 1), mix (ไซรัป/นม ใส่ได้ 1–3), top (ท็อปปิ้ง 1–2), machine, upgrade
+-- cat: cup (แก้ว; price = % ของราคา), base (ฐาน เทให้ถึงเส้น), mix (ไซรัป ปั๊ม 1–5), boba (ไข่มุก/บุก ตัก 1–3),
+--      cream (วิปครีม 3 ระดับ), top (ท็อปปิ้ง โรย 1–5), machine, upgrade
 -- price = ราคาที่ลูกค้าจ่ายต่อหน่วย, cost = แต้มที่ต้องใช้ปลดล็อก (0 = มีตั้งแต่แรก), upgrade ใช้ costs ต่อเลเวล
 create table if not exists public.cafe_items (
   id text primary key,
-  cat text not null check (cat in ('base','mix','top','machine','upgrade')),
+  cat text not null,
   price integer not null default 0,
   cost integer not null default 0,
   costs integer[] not null default '{}',
   sort integer not null default 0
 );
+alter table public.cafe_items drop constraint if exists cafe_items_cat_check;
+alter table public.cafe_items add constraint cafe_items_cat_check check (cat in ('cup','base','mix','boba','cream','top','machine','upgrade'));
 insert into public.cafe_items(id, cat, price, cost, costs, sort) values
+  ('cup_s','cup',80,0,'{}',0), ('cup_m','cup',100,0,'{}',0), ('cup_l','cup',125,0,'{}',0), ('mason','cup',140,600,'{}',0), ('gold','cup',180,1500,'{}',0),
   ('thai','base',25,0,'{}',1), ('green','base',25,0,'{}',2), ('milk','base',20,0,'{}',3),
   ('coffee','base',30,150,'{}',4), ('cocoa','base',30,150,'{}',5), ('lemon','base',25,200,'{}',6),
   ('pink','base',30,250,'{}',7), ('peach','base',35,350,'{}',8),
   ('sugar','mix',3,0,'{}',10), ('condensed','mix',5,120,'{}',11), ('honey','mix',5,100,'{}',12),
   ('caramel','mix',6,150,'{}',13), ('vanilla','mix',6,150,'{}',14),
-  ('pearl','top',8,0,'{}',20), ('whip','top',8,0,'{}',21), ('jelly','top',8,120,'{}',22),
-  ('sprinkle','top',6,150,'{}',23), ('choc','top',6,150,'{}',24), ('cheese','top',12,250,'{}',25),
+  ('pearl','boba',8,0,'{}',20), ('jelly','boba',8,120,'{}',21), ('whip','cream',8,0,'{}',22),
+  ('sprinkle','top',4,0,'{}',23), ('choc','top',5,150,'{}',24), ('cheese','top',10,250,'{}',25),
   ('blender','machine',15,400,'{}',30),
   ('sign','upgrade',0,0,'{300,600,1000}',40), ('bench','upgrade',0,0,'{250,500,800}',41), ('jar','upgrade',0,0,'{200,400,700}',42)
 on conflict (id) do update set cat = excluded.cat, price = excluded.price, cost = excluded.cost, costs = excluded.costs, sort = excluded.sort;
@@ -79,49 +83,70 @@ returns integer language sql immutable set search_path = '' as $$
 $$;
 
 -- สุ่มลูกค้า p_count คน ต่อจากคนสุดท้ายของวัน (เมนูจากของที่ปลดล็อกแล้วเท่านั้น)
+-- ord = {size, line, base, ice, blend (0 ไม่ปั่น/1 เนียน/2 มีเกล็ด), items {ไซรัป:ปั๊ม 1–3, ไข่มุก:ตัก 1–2, ท็อปปิ้ง:โรย 1–3}, cream (0–3), rush}
 create or replace function public.cafe_gen(p_count integer)
 returns void language plpgsql volatile security definer set search_path = '' as $$
 declare
   s public.cafe_shop%rowtype;
   v_idx integer;
   v_at timestamptz;
-  v_bases text[]; v_mix text[]; v_top text[];
-  v_blender boolean;
-  v_base text; v_items jsonb; v_ice integer; v_blend integer; v_price integer; v_n integer; v_pick text; v_k integer; v_easy integer;
+  v_bases text[]; v_mix text[]; v_boba text[]; v_top text[]; v_cups text[];
+  v_blender boolean; v_whip boolean;
+  v_size text; v_base text; v_items jsonb; v_ice integer; v_blend integer; v_cream integer; v_rush integer;
+  v_price numeric; v_n integer; v_pick text; v_k integer; v_easy boolean;
   v_gap double precision; v_pat double precision;
 begin
   select * into s from public.cafe_shop where id = 'main';
   select coalesce(max(idx), 0), coalesce(max(arrive_at), s.opened_at + interval '1 second') into v_idx, v_at from public.cafe_customers where day = s.day;
-  select array_agg(id order by sort) filter (where cat = 'base'), array_agg(id order by sort) filter (where cat = 'mix'), array_agg(id order by sort) filter (where cat = 'top')
-    into v_bases, v_mix, v_top
-  from public.cafe_items where cat in ('base','mix','top') and (cost = 0 or id = any(s.unlocked));
+  select array_agg(id order by sort) filter (where cat = 'base'), array_agg(id order by sort) filter (where cat = 'mix'),
+         array_agg(id order by sort) filter (where cat = 'boba'), array_agg(id order by sort) filter (where cat = 'top'),
+         array_agg(id order by sort) filter (where cat = 'cup' and cost > 0)
+    into v_bases, v_mix, v_boba, v_top, v_cups
+  from public.cafe_items where cat in ('base','mix','boba','top','cup') and (cost = 0 or id = any(s.unlocked));
   v_blender := 'blender' = any(s.unlocked);
+  v_whip := exists (select 1 from public.cafe_items where id = 'whip' and (cost = 0 or id = any(s.unlocked)));
   for i in 1..p_count loop
     v_idx := v_idx + 1;
-    v_easy := case when v_idx <= 3 then 1 else 0 end;   -- 3 คนแรกของวันสั่งง่าย ๆ
+    v_easy := v_idx <= 3;   -- 3 คนแรกของวันสั่งง่าย ๆ
+    v_size := case when v_easy then 'cup_m'
+                   when v_cups is not null and random() < 0.25 then v_cups[1 + floor(random() * array_length(v_cups, 1))::integer]
+                   else (array['cup_s','cup_m','cup_l'])[1 + floor(random() * 3)::integer] end;
     v_base := v_bases[1 + floor(random() * array_length(v_bases, 1))::integer];
-    v_blend := case when v_blender and v_easy = 0 and random() < 0.35 then 1 else 0 end;
-    v_ice := case when v_blend = 1 or random() < 0.75 then 1 else 0 end;
+    v_blend := case when v_blender and not v_easy and random() < 0.35 then case when random() < 0.6 then 1 else 2 end else 0 end;
+    v_ice := case when v_blend > 0 or random() < 0.7 then 1 else 0 end;
     v_items := '{}'::jsonb;
-    v_n := case when v_easy = 1 then floor(random() * 2)::integer else floor(random() * 3)::integer end;
+    -- ไซรัป 0–2 ชนิด ชนิดละ 1–3 ปั๊ม
+    v_n := case when v_easy then 1 else floor(random() * 3)::integer end;
     for k in 1..v_n loop
       v_pick := v_mix[1 + floor(random() * array_length(v_mix, 1))::integer];
-      v_items := v_items || jsonb_build_object(v_pick, least(3, coalesce((v_items->>v_pick)::integer, 0) + 1 + floor(random() * 2)::integer));
+      v_items := v_items || jsonb_build_object(v_pick, case when v_easy then 1 + floor(random() * 2)::integer else 1 + floor(random() * 3)::integer end);
     end loop;
-    v_n := case when v_easy = 1 then 1 else floor(random() * 3)::integer end;
-    for k in 1..v_n loop
-      v_pick := v_top[1 + floor(random() * array_length(v_top, 1))::integer];
-      v_items := v_items || jsonb_build_object(v_pick, least(2, coalesce((v_items->>v_pick)::integer, 0) + 1));
-    end loop;
-    select coalesce(sum(it.price * (v_items->>it.id)::integer), 0)::integer into v_price from public.cafe_items it where v_items ? it.id;
-    v_price := v_price + (select price from public.cafe_items where id = v_base) + v_blend * (select price from public.cafe_items where id = 'blender');
+    -- ไข่มุก/บุก 0–1 ชนิด ตัก 1–2
+    if random() < (case when v_easy then 0.4 else 0.5 end) then
+      v_items := v_items || jsonb_build_object(v_boba[1 + floor(random() * array_length(v_boba, 1))::integer], 1 + floor(random() * 2)::integer);
+    end if;
+    -- วิปครีม 1 เบา / 2 ปกติ / 3 เยอะ
+    v_cream := case when v_whip and not v_easy and random() < 0.5 then 1 + floor(random() * 3)::integer else 0 end;
+    -- ท็อปปิ้ง 0–2 ชนิด โรย 1–3 ที
+    if v_top is not null and not v_easy then
+      v_n := floor(random() * 3)::integer;
+      for k in 1..v_n loop
+        v_pick := v_top[1 + floor(random() * array_length(v_top, 1))::integer];
+        v_items := v_items || jsonb_build_object(v_pick, 1 + floor(random() * 3)::integer);
+      end loop;
+    end if;
+    v_rush := case when not v_easy and random() < 0.15 then 1 else 0 end;
+    select coalesce(sum(it.price * (v_items->>it.id)::integer), 0) into v_price from public.cafe_items it where v_items ? it.id;
+    v_price := v_price + (select price from public.cafe_items where id = v_base) + case when v_cream > 0 then (select price from public.cafe_items where id = 'whip') else 0 end;
+    v_price := round(v_price * (select price from public.cafe_items where id = v_size) / 100.0) + case when v_blend > 0 then (select price from public.cafe_items where id = 'blender') else 0 end;
     select count(*)::integer into v_k from jsonb_object_keys(v_items);
-    v_gap := (case when v_idx = 1 then 2 else 9 + random() * 9 end) * (1 - 0.15 * public.cafe_lvl(s.upgrades, 'sign'));
-    v_pat := 60 + 15 * public.cafe_lvl(s.upgrades, 'bench') + 6 * v_k + 8 * v_blend;
+    v_gap := (case when v_idx = 1 then 2 else 10 + random() * 9 end) * (1 - 0.15 * public.cafe_lvl(s.upgrades, 'sign'));
+    v_pat := (80 + 15 * public.cafe_lvl(s.upgrades, 'bench') + 6 * v_k + 8 * sign(v_blend) + 5 * sign(v_cream)) * case when v_rush = 1 then 0.7 else 1 end;
     v_at := v_at + make_interval(secs => v_gap);
     insert into public.cafe_customers(day, idx, arrive_at, leave_at, look, ord, price)
     values (s.day, v_idx, v_at, v_at + make_interval(secs => v_pat), floor(random() * 100000)::integer,
-      jsonb_build_object('base', v_base, 'ice', v_ice, 'blend', v_blend, 'items', v_items), v_price);
+      jsonb_build_object('size', v_size, 'line', 80, 'base', v_base, 'ice', v_ice, 'blend', v_blend, 'items', v_items, 'cream', v_cream, 'rush', v_rush),
+      v_price::integer);
   end loop;
 end;
 $$;
@@ -273,15 +298,19 @@ begin
 end;
 $$;
 
--- เสิร์ฟ: p_drink = {"base":"thai","ice":1,"blend":1,"items":{"sugar":2,"pearl":1}}, p_blend_q = ความแม่นตอนปั่น 0–100
-create or replace function public.cafe_serve(p_player_id text, p_name text, p_day integer, p_idx integer, p_drink jsonb, p_blend_q integer)
+-- เสิร์ฟ: p_drink = {"size":"cup_m","base":"thai","fill":79,"ice":1,"blend":1,"blendq":100,"items":{"sugar":2,"pearl":1},"cream":2}
+-- fill = ระดับที่เทได้ (0–100, เส้นอยู่ที่ ord.line), blendq = ความแม่นตอนปั่น (มาจากเครื่องคนเล่น)
+drop function if exists public.cafe_serve(text, text, integer, integer, jsonb, integer);
+create or replace function public.cafe_serve(p_player_id text, p_name text, p_day integer, p_idx integer, p_drink jsonb)
 returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
   s public.cafe_shop%rowtype;
   c public.cafe_customers%rowtype;
-  o jsonb; d jsonb;
-  v_build numeric; v_top numeric; v_blend numeric; v_score integer;
-  v_mo integer; v_md integer; v_mm integer; v_to integer; v_td integer; v_tm integer;
+  o jsonb; d jsonb; di jsonb;
+  v_build numeric; v_top numeric; v_blend numeric; v_score integer; v_fill numeric; v_diff numeric;
+  v_r record;
+  v_ratio jsonb := '{}'::jsonb;
+  v_oc integer; v_dc integer;
   v_coins integer; v_tip integer := 0; v_fast boolean;
 begin
   perform public.cafe_assert(p_player_id);
@@ -294,29 +323,43 @@ begin
   if c.leave_at < now() - interval '2 seconds' then return jsonb_build_object('ok', false, 'message', 'ลูกค้ากลับไปแล้ว 😢', 'state', public.cafe_state(p_player_id)); end if;
 
   o := c.ord; d := coalesce(p_drink, '{}'::jsonb);
-  -- จำนวนหน่วยที่ตรงกัน แยก mix กับ top: matched = sum(min(สั่ง, ใส่)), เต็ม = max(sum สั่ง, sum ใส่)
-  select coalesce(sum(coalesce((o->'items'->>k)::integer, 0)) filter (where it.cat = 'mix'), 0),
-         coalesce(sum(least(3, greatest(0, coalesce((d->'items'->>k)::integer, 0)))) filter (where it.cat = 'mix'), 0),
-         coalesce(sum(least(coalesce((o->'items'->>k)::integer, 0), least(3, greatest(0, coalesce((d->'items'->>k)::integer, 0))))) filter (where it.cat = 'mix'), 0),
-         coalesce(sum(coalesce((o->'items'->>k)::integer, 0)) filter (where it.cat = 'top'), 0),
-         coalesce(sum(least(3, greatest(0, coalesce((d->'items'->>k)::integer, 0)))) filter (where it.cat = 'top'), 0),
-         coalesce(sum(least(coalesce((o->'items'->>k)::integer, 0), least(3, greatest(0, coalesce((d->'items'->>k)::integer, 0))))) filter (where it.cat = 'top'), 0)
-    into v_mo, v_md, v_mm, v_to, v_td, v_tm
-  from (select jsonb_object_keys(coalesce(o->'items','{}'::jsonb)) k union select jsonb_object_keys(case when jsonb_typeof(d->'items') = 'object' then d->'items' else '{}'::jsonb end)) keys
-  join public.cafe_items it on it.id = keys.k;
+  di := case when jsonb_typeof(d->'items') = 'object' then d->'items' else '{}'::jsonb end;
+  -- แต่ละหมวด: ตรงกี่หน่วย / max(ที่สั่ง, ที่ใส่) — ไซรัปปั๊มได้สูงสุด 5, ไข่มุก 3, ท็อปปิ้ง 5
+  for v_r in
+    select it.cat,
+      coalesce(sum(coalesce((o->'items'->>it.id)::integer, 0)), 0)::integer oc,
+      coalesce(sum(least(case it.cat when 'boba' then 3 else 5 end, greatest(0, coalesce((di->>it.id)::integer, 0)))), 0)::integer dc,
+      coalesce(sum(least(coalesce((o->'items'->>it.id)::integer, 0), least(case it.cat when 'boba' then 3 else 5 end, greatest(0, coalesce((di->>it.id)::integer, 0))))), 0)::integer mc
+    from public.cafe_items it
+    where it.cat in ('mix','boba','top') and (o->'items' ? it.id or di ? it.id)
+    group by it.cat
+  loop
+    v_ratio := v_ratio || jsonb_build_object(v_r.cat, case when greatest(v_r.oc, v_r.dc) = 0 then 1 else v_r.mc::numeric / greatest(v_r.oc, v_r.dc) end);
+  end loop;
 
-  v_build := (case when d->>'base' = o->>'base' then 55 else 0 end)
-           + (case when coalesce((d->>'ice')::integer, 0) = (o->>'ice')::integer then 15 else 0 end)
-           + 30 * (case when greatest(v_mo, v_md) = 0 then 1 else v_mm::numeric / greatest(v_mo, v_md) end);
-  v_top := 100 * (case when greatest(v_to, v_td) = 0 then 1 else v_tm::numeric / greatest(v_to, v_td) end);
-  v_blend := case when (o->>'blend')::integer = 1 then
-      case when coalesce((d->>'blend')::integer, 0) = 1 then least(100, greatest(0, coalesce(p_blend_q, 0))) else 0 end
-    else case when coalesce((d->>'blend')::integer, 0) = 1 then 0 else 100 end end;
+  -- เติมน้ำ: ห่างเส้นไม่เกิน 4% = เต็ม, ห่างอีก 20% = ศูนย์, ล้นแก้ว = ศูนย์
+  v_fill := coalesce((d->>'fill')::numeric, 0);
+  v_diff := abs(v_fill - coalesce((o->>'line')::numeric, 80));
+  v_fill := case when v_fill >= 100 or d->>'base' is distinct from o->>'base' then 0 when v_diff <= 4 then 1 else greatest(0, 1 - (v_diff - 4) / 20) end;
+
+  v_build := (case when d->>'size' = o->>'size' then 15 else 0 end)
+           + (case when d->>'base' = o->>'base' then 25 else 0 end)
+           + 20 * v_fill
+           + (case when coalesce((d->>'ice')::integer, 0) = (o->>'ice')::integer then 10 else 0 end)
+           + 20 * coalesce((v_ratio->>'mix')::numeric, 1)
+           + 10 * coalesce((v_ratio->>'boba')::numeric, 1);
+  v_oc := coalesce((o->>'cream')::integer, 0); v_dc := least(3, greatest(0, coalesce((d->>'cream')::integer, 0)));
+  v_top := (case when v_oc = v_dc then 40 when abs(v_oc - v_dc) = 1 and v_oc > 0 and v_dc > 0 then 20 else 0 end)
+         + 60 * coalesce((v_ratio->>'top')::numeric, 1);
+  v_blend := case when coalesce((o->>'blend')::integer, 0) > 0 then
+      case when coalesce((d->>'blend')::integer, 0) = (o->>'blend')::integer then least(100, greatest(0, coalesce((d->>'blendq')::integer, 0)))
+           when coalesce((d->>'blend')::integer, 0) > 0 then 20 else 0 end
+    else case when coalesce((d->>'blend')::integer, 0) > 0 then 0 else 100 end end;
   v_score := round(v_build * 0.55 + v_top * 0.30 + v_blend * 0.15);
 
   v_fast := now() < c.arrive_at + (c.leave_at - c.arrive_at) / 2;
   v_coins := case when v_score < 50 then 0 else round(c.price * v_score / 100.0) end;   -- ผิดเกินครึ่ง ลูกค้าไม่จ่าย
-  if v_score >= 80 and v_fast then v_tip := round(c.price * (0.2 + 0.1 * public.cafe_lvl(s.upgrades, 'jar'))); end if;
+  if v_score >= 80 and v_fast then v_tip := round(c.price * (case when (o->>'rush')::integer = 1 then 0.35 else 0.2 end + 0.1 * public.cafe_lvl(s.upgrades, 'jar'))); end if;
   if v_score = 100 then v_tip := v_tip + 5; end if;
 
   update public.cafe_customers set served_by = p_player_id, served_name = left(coalesce(nullif(btrim(p_name),''),'ผู้เล่น'), 32),
@@ -324,7 +367,7 @@ begin
   update public.cafe_shop set coins = coins + v_coins + v_tip, total_served = total_served + 1, updated_at = now() where id = 'main';
   update public.cafe_workers set last_seen = now() where player_id = p_player_id;
   return jsonb_build_object('ok', true, 'score', v_score, 'build', round(v_build), 'top', round(v_top), 'blend', round(v_blend),
-    'coins', v_coins, 'tip', v_tip, 'state', public.cafe_state(p_player_id));
+    'fill', round(v_fill * 100), 'coins', v_coins, 'tip', v_tip, 'state', public.cafe_state(p_player_id));
 end;
 $$;
 
@@ -335,8 +378,12 @@ begin
   foreach f in array array['cafe_lvl(jsonb,text)','cafe_gen(integer)','cafe_do_close(timestamptz)','cafe_auto_close()','cafe_state(text)','cafe_assert(text)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['cafe_get_state(text,text,boolean)','cafe_open(text,text)','cafe_close(text)','cafe_buy(text,text)','cafe_serve(text,text,integer,integer,jsonb,integer)'] loop
+  foreach f in array array['cafe_get_state(text,text,boolean)','cafe_open(text,text)','cafe_close(text)','cafe_buy(text,text)','cafe_serve(text,text,integer,integer,jsonb)'] loop
     execute format('revoke all on function public.%s from public', f);
     execute format('grant execute on function public.%s to anon, authenticated', f);
   end loop;
 end $$;
+
+-- เมนูรูปแบบใหม่ (21 พ.ย. 2026: ขนาดแก้ว/เส้นเติม/ปั๊มไซรัป) ใช้กับลูกค้าเก่าไม่ได้ -> ปิดร้านที่เปิดค้างไว้ก่อน
+select public.cafe_do_close(now()) where exists (select 1 from public.cafe_shop where id = 'main' and open and not exists (
+  select 1 from public.cafe_customers cc where cc.day = cafe_shop.day and cc.ord ? 'size'));

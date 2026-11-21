@@ -7,7 +7,8 @@ const CF_INFO = {
   cocoa: ['โกโก้', '#6e3b27'], lemon: ['น้ำมะนาว', '#f2df62'], pink: ['นมชมพู', '#f4a3bd'], peach: ['ชาพีช', '#f6b27c'],
   sugar: ['น้ำเชื่อม', '#f4ecc8'], condensed: ['นมข้น', '#f3e1ad'], honey: ['น้ำผึ้ง', '#f0b43c'], caramel: ['คาราเมล', '#c77a35'], vanilla: ['วานิลลา', '#f5e7b8'],
   pearl: ['ไข่มุก', '#3a2418'], whip: ['วิปครีม', '#ffffff'], jelly: ['บุก', '#b9e3a3'], sprinkle: ['สปริงเคิล', '#f27aa8'], choc: ['ช็อกชิพ', '#4a2a1a'], cheese: ['ชีสโฟม', '#ffe9a8'],
-  ice: ['น้ำแข็ง', '#d8f0ff'], blender: ['เครื่องปั่น', '#8fb8d8'],
+  ice: ['น้ำแข็ง', '#d8f0ff'], blender: ['เครื่องปั่น', '#8fb8d8'], smooth: ['ปั่นเนียน', '#f4a3bd'], chunky: ['ปั่นเกล็ด', '#f4a3bd'],
+  cup_s: ['แก้วเล็ก S', '#eef7fb'], cup_m: ['แก้วกลาง M', '#eef7fb'], cup_l: ['แก้วใหญ่ L', '#eef7fb'], mason: ['โหลแก้ว', '#dff1fb', 'ลูกค้าสั่งได้ ราคา ×1.4'], gold: ['แก้วทอง', '#f2c94c', 'ลูกค้าสั่งได้ ราคา ×1.8'],
   sign: ['ป้ายร้าน', '#e8954a', 'ลูกค้ามาถี่ขึ้น'], bench: ['ม้านั่งรอ', '#8b5a34', 'ลูกค้ารอนานขึ้น 15 วิ'], jar: ['โหลทิป', '#9fd0c8', 'ทิปเพิ่ม 10%']
 };
 const CF_NAMES = ['น้องมิว', 'ป้าแดง', 'ลุงชัย', 'ต้นกล้า', 'ใบเตย', 'พี่หมี', 'แพรว', 'ข้าวหอม', 'ก้อง', 'ฟ้าใส', 'โบ๊ท', 'มะปราง', 'ส้มโอ', 'บัว', 'ปอนด์', 'ตาล', 'ชมพู่', 'น้ำหวาน', 'ภูมิ', 'เมฆ', 'ขนุน', 'ไข่ตุ๋น', 'จูน', 'เต้ย'];
@@ -16,7 +17,7 @@ const CF_HAIR = ['#2b1a14', '#4a2c1a', '#7a4a28', '#c98a4a', '#e8d27a', '#5b6fb4
 const CF_SHIRT = ['#e86a5a', '#5b7fc4', '#6f8a4e', '#e8954a', '#9b6cc4', '#3fa89a', '#f2c94c', '#d65d8c', '#7a8a9a'];
 const CF = {
   st: null, open: false, skew: 0, lastSync: 0, busy: false, claims: {}, view: 'front', sel: null, step: 'build',
-  drink: null, blendQ: 0, blendHold: null, result: null, fx: [], timers: {}, seenServed: new Set(), lastStatus: null,
+  drink: null, sub: 'cup', pick: {}, hold: null, result: null, fx: [], timers: {}, seenServed: new Set(), lastStatus: null,
   $: id => document.getElementById(id)
 };
 const cfNow = () => Date.now() + CF.skew;
@@ -26,50 +27,69 @@ const cfHas = id => { const it = cfItem(id); return !!it && (it.cost === 0 && it
 const cfLvl = id => Math.min(3, Math.max(0, +((CF.st && CF.st.upgrades || {})[id] || 0)));
 const cfLookName = look => CF_NAMES[look % CF_NAMES.length];
 function cfDrinkName(o){
-  const tops = Object.keys(o.items || {}).filter(k => (cfItem(k) || {}).cat === 'top').map(cfName);
-  return cfName(o.base) + (o.blend ? 'ปั่น' : o.ice ? 'เย็น' : 'ร้อน') + (tops.length ? ' + ' + tops.join(' ') : '');
+  const tops = Object.keys(o.items || {}).filter(k => ['top', 'boba'].includes((cfItem(k) || {}).cat)).map(cfName);
+  const size = { cup_s: 'S ', cup_m: 'M ', cup_l: 'L ', mason: 'โหล ', gold: 'ทอง ' }[o.size] || '';
+  return size + cfName(o.base) + (o.blend === 2 ? 'ปั่นเกล็ด' : o.blend ? 'ปั่น' : o.ice ? 'เย็น' : 'ร้อน') + (o.cream ? ' วิป' : '') + (tops.length ? ' + ' + tops.join(' ') : '');
 }
-const cfEmpty = () => ({ base: null, ice: 0, blend: 0, items: {} });
+const cfEmpty = () => ({ size: null, base: null, fill: 0, ice: 0, blend: 0, blendq: 0, items: {}, cream: 0 });
+const CF_CREAM = ['ไม่ใส่', 'เบา', 'ปกติ', 'เยอะ'];
+const CF_CUPS = { cup_s: [24, 24], cup_m: [28, 32], cup_l: [32, 40], mason: [28, 34], gold: [28, 32] };
 
 /* ============================ ภาพพิกเซล ============================ */
 function cfKit(g){ return kit(g); }
-/* แก้วเครื่องดื่ม วาดในกรอบ 40×52 ที่ (x,y) */
-function cfDrawCup(g, d, x, y){
-  const { R, E } = cfKit(g), base = d.base ? CF_INFO[d.base][1] : null, it = d.items || {};
-  const whip = it.whip > 0, cheese = it.cheese > 0;
-  // ฝาโดม + หลอด
-  R(x + 23, y, 3, 14, '#f27aa8'); R(x + 24, y, 1, 14, '#f8b0c8');
-  if (whip){ E(x + 20, y + 13, 14, 8, '#eaf6fb'); R(x + 6, y + 13, 29, 1, P.out); }
-  // ตัวแก้ว (สอบลง)
-  const top = y + 14, h = 34;
-  for (let i = 0; i < h; i++){ const ins = Math.round(i * 4 / h); R(x + 4 + ins, top + i, 32 - ins * 2, 1, P.out); R(x + 5 + ins, top + i, 30 - ins * 2, 1, '#eef7fb'); }
-  R(x + 3, top - 1, 34, 2, P.out); R(x + 8, top + h, 24, 2, P.out);
-  if (base){
-    const fill = Object.keys(it).length + (d.ice ? 1 : 0) > 3 ? 4 : 6, ly = top + fill;
-    for (let i = fill; i < h; i++){ const ins = Math.round(i * 4 / h); R(x + 5 + ins, top + i, 30 - ins * 2, 1, base); }
-    // ไซรัป/นม เป็นริ้ว
+/* แก้วเครื่องดื่ม: cx = กึ่งกลาง, by = ก้นแก้ว; opts.line = วาดเส้นเป้าหมาย (%) */
+function cfDrawCup(g, d, cx, by, opts){
+  const { R, E } = cfKit(g), it = d.items || {}, size = d.size || 'cup_m', [w, h] = CF_CUPS[size] || CF_CUPS.cup_m;
+  const straight = size === 'mason', gold = size === 'gold', line = gold ? '#9a6a12' : P.out;
+  const taper = straight ? 0 : 4, top = by - h, left = cx - w / 2;
+  const span = i => { const ins = Math.round(i * taper / h); return [left + ins, w - ins * 2]; };
+  const fill = Math.max(0, Math.min(100, d.fill != null && (d.fill || !d.line) ? d.fill : (d.line || 0)));
+  const base = d.base ? CF_INFO[d.base][1] : null;
+  // หลอด
+  if (d.base) { R(cx + 4, top - 12, 3, h + 6, '#f27aa8'); R(cx + 5, top - 12, 1, h + 6, '#f8b0c8'); }
+  // ตัวแก้ว
+  for (let i = 0; i < h; i++){ const [x, ww] = span(i); R(x - 1, top + i, ww + 2, 1, line); R(x, top + i, ww, 1, gold ? '#fff3cf' : '#eef7fb'); }
+  R(left - 2, top - 1, w + 4, 2, line); { const [x, ww] = span(h); R(x, by, ww, 2, line); }
+  if (straight){ R(left - 1, top - 4, w + 2, 4, '#9aa3ad'); R(left - 1, top - 4, w + 2, 1, P.out); R(left - 1, top - 1, w + 2, 1, P.out); }
+  if (gold){ R(left - 2, top - 1, w + 4, 1, '#f2c94c'); R(cx - 3, top + h / 2 - 2, 6, 5, '#f2c94c'); }
+  // น้ำ
+  const ly = by - Math.round(h * fill / 100);
+  if (base && fill > 0){
+    for (let y = ly; y < by; y++){ const [x, ww] = span(y - top); R(x, y, ww, 1, base); }
     let sw = 0;
-    ['condensed', 'caramel', 'honey', 'vanilla', 'sugar'].forEach(k => { for (let n = 0; n < (it[k] || 0); n++){ const yy = ly + 6 + sw * 5; if (yy < top + h - 3) R(x + 8 + (sw % 2) * 3, yy, 18, 1, CF_INFO[k][1]); sw++; } });
-    if (d.blend){ for (let i = 0; i < 40; i++){ const px = (i * 37 + 11) % 26, py = (i * 53 + 7) % (h - fill - 2); R(x + 7 + px, ly + 1 + py, 1, 1, 'rgba(255,255,255,.55)'); } }
-    if (d.ice && !d.blend) [[8, 3], [19, 6], [13, 12], [24, 15]].forEach(([ix, iy]) => { if (ly + iy < top + h - 6){ R(x + ix, ly + iy, 6, 6, 'rgba(255,255,255,.7)'); R(x + ix + 1, ly + iy + 1, 2, 2, '#fff'); } });
-    if (it.pearl) for (let i = 0; i < it.pearl * 6; i++) E(x + 10 + (i * 7) % 20, top + h - 3 - Math.floor(i / 3) * 3, 1, 1, CF_INFO.pearl[1], false);
-    if (it.jelly) for (let i = 0; i < it.jelly * 4; i++) R(x + 9 + (i * 9) % 20, top + h - 8 - Math.floor(i / 2) * 3, 3, 3, CF_INFO.jelly[1]);
-    if (cheese) R(x + 5, top + fill, 30, 3 + it.cheese, CF_INFO.cheese[1]);
-    R(x + 7, top + 3, 2, h - 8, 'rgba(255,255,255,.35)');
+    Object.keys(it).filter(k => (cfItem(k) || {}).cat === 'mix').forEach(k => { for (let n = 0; n < it[k]; n++){ const yy = ly + 4 + sw * 4; if (yy < by - 3){ const [x, ww] = span(yy - top); R(x + 3 + (sw % 2) * 2, yy, ww - 8, 1, CF_INFO[k][1]); } sw++; } });
+    if (d.blend){ const n = d.blend === 2 ? 26 : 50; for (let i = 0; i < n; i++){ const yy = ly + 1 + (i * 53 + 7) % Math.max(1, by - ly - 2), [x, ww] = span(yy - top); R(x + 1 + (i * 37) % Math.max(1, ww - 2), yy, d.blend === 2 ? 2 : 1, d.blend === 2 ? 2 : 1, 'rgba(255,255,255,.6)'); } }
+    if (d.ice && !d.blend) [[-9, 3], [1, 6], [-5, 12], [4, 15]].forEach(([ix, iy]) => { if (ly + iy < by - 6){ R(cx + ix, ly + iy, 6, 6, 'rgba(255,255,255,.7)'); R(cx + ix + 1, ly + iy + 1, 2, 2, '#fff'); } });
+    if (it.cheese) R(span(ly - top)[0], ly, span(ly - top)[1], 2 + it.cheese, CF_INFO.cheese[1]);
+    if (fill >= 100) for (let i = 0; i < 3; i++) R(left - 2 + i * (w / 2), top + 1 + i * 3, 2, 4 + i * 2, base);
   }
-  if (whip) for (let i = 0; i < 7 + it.whip * 3; i++) E(x + 9 + (i * 5) % 22, y + 10 + (i * 3) % 6, 3, 2, '#fff', false);
-  if (it.sprinkle) for (let i = 0; i < it.sprinkle * 7; i++) R(x + 8 + (i * 7) % 24, y + (whip ? 7 : top - y) + (i * 5) % 5, 2, 1, ['#f27aa8', '#5bc0eb', '#f2c94c', '#8fc25e'][i % 4]);
-  if (it.choc) for (let i = 0; i < it.choc * 5; i++) R(x + 10 + (i * 9) % 20, y + (whip ? 9 : top - y + 1) + (i * 3) % 4, 2, 2, CF_INFO.choc[1]);
+  if (it.pearl) for (let i = 0; i < it.pearl * 5; i++) E(cx - 8 + (i * 7) % 17, by - 3 - Math.floor(i / 3) * 3, 1, 1, CF_INFO.pearl[1], false);
+  if (it.jelly) for (let i = 0; i < it.jelly * 4; i++) R(cx - 9 + (i * 9) % 17, by - 8 - Math.floor(i / 2) * 3, 3, 3, CF_INFO.jelly[1]);
+  R(left + 2, top + 3, 2, h - 8, 'rgba(255,255,255,.35)');
+  // เส้นเป้าหมาย
+  if (opts && opts.line){ const yy = by - Math.round(h * opts.line / 100); for (let x = left - 4; x < left + w + 4; x += 3) R(x, yy, 2, 1, '#e46c95'); }
+  // วิปครีม + ฝาโดม
+  const c = Math.max(0, Math.min(3, d.cream || 0)), ch = [0, 4, 7, 11][c], surf = c ? top - ch : (fill > 0 ? ly : by);
+  if (c){
+    E(cx, top - 1, w / 2 + 1, 3, '#fff'); for (let k = 1; k <= c; k++) E(cx, top - k * 3 - 1, w / 2 - k * 3, 3, k % 2 ? '#fbfbf7' : '#fff');
+    E(cx, top - ch - 1, 2, 2, '#fff');
+    g.globalAlpha = .35; E(cx, top - 2, w / 2 + 2, ch + 4, '#dff1fb', false); g.globalAlpha = 1;
+  }
+  if (it.sprinkle) for (let i = 0; i < it.sprinkle * 4; i++) R(cx - w / 2 + 4 + (i * 7) % (w - 8), surf + (i * 5) % (c ? ch : 3), 2, 1, ['#f27aa8', '#5bc0eb', '#f2c94c', '#8fc25e'][i % 4]);
+  if (it.choc) for (let i = 0; i < it.choc * 3; i++) R(cx - w / 2 + 5 + (i * 9) % (w - 10), surf + 1 + (i * 3) % (c ? ch : 2), 2, 2, CF_INFO.choc[1]);
 }
 /* ไอคอนของ 24×24 */
 function cfPaintIcon(cv, id){
   cv.width = 24; cv.height = 24;
   const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; g.clearRect(0, 0, 24, 24);
   const { R, E, RR } = cfKit(g), it = cfItem(id), cat = it ? it.cat : '', c = (CF_INFO[id] || [0, '#ccc'])[1];
+  if (cat === 'cup'){ g.save(); g.translate(12, 23); const s = id === 'cup_l' || id === 'mason' ? .52 : id === 'cup_s' ? .62 : .56; g.scale(s, s); cfDrawCup(g, { size: id, items: {} }, 0, 0); g.restore(); return; }
   if (id === 'ice'){ [[3, 9], [12, 6], [8, 14]].forEach(([x, y]) => { RR(x, y, 9, 9, 2, '#d8f0ff'); R(x + 2, y + 2, 3, 2, '#fff'); }); return; }
+  if (id === 'whip'){ R(9, 1, 6, 4, '#e46c95'); RR(7, 4, 10, 18, 3, '#f6f6f2'); R(7, 9, 10, 4, '#e46c95'); E(12, 2, 3, 2, '#fff', false); return; }
+  if (id === 'smooth' || id === 'chunky'){ R(6, 2, 12, 20, P.out); R(7, 3, 10, 18, '#f4a3bd'); for (let i = 0; i < (id === 'chunky' ? 6 : 12); i++) R(8 + (i * 5) % 8, 5 + (i * 7) % 14, id === 'chunky' ? 2 : 1, id === 'chunky' ? 2 : 1, '#fff'); return; }
   if (cat === 'base'){ R(5, 6, 14, 16, P.out); R(6, 7, 12, 14, c); R(6, 12, 12, 5, '#fff8'); R(8, 2, 8, 5, P.out); R(9, 3, 6, 3, c); return; }
   if (cat === 'mix'){ R(9, 1, 6, 5, P.out); R(10, 2, 4, 3, '#fff'); RR(5, 5, 14, 18, 4, c); R(8, 11, 8, 6, '#fff9'); return; }
-  if (cat === 'top'){ E(12, 15, 10, 7, '#e9dccb'); R(3, 13, 18, 2, P.out); for (let i = 0; i < 6; i++) id === 'sprinkle' ? R(6 + i * 2, 11 + (i % 2) * 2, 2, 1, ['#f27aa8', '#5bc0eb', '#f2c94c'][i % 3]) : E(7 + (i % 3) * 5, 10 + Math.floor(i / 3) * 3, 2, 2, c, id === 'whip' || id === 'cheese'); return; }
+  if (cat === 'top' || cat === 'boba'){ E(12, 15, 10, 7, '#e9dccb'); R(3, 13, 18, 2, P.out); for (let i = 0; i < 6; i++) id === 'sprinkle' ? R(6 + i * 2, 11 + (i % 2) * 2, 2, 1, ['#f27aa8', '#5bc0eb', '#f2c94c'][i % 3]) : E(7 + (i % 3) * 5, 10 + Math.floor(i / 3) * 3, 2, 2, c, id === 'cheese'); return; }
   if (id === 'blender'){ R(7, 1, 10, 3, P.out); R(6, 4, 12, 13, P.out); R(7, 4, 10, 12, '#cfe8f5'); R(8, 9, 8, 6, '#f4a3bd'); RR(4, 17, 16, 6, 2, '#5b7fc4'); return; }
   if (id === 'sign'){ R(2, 4, 20, 12, P.out); R(3, 5, 18, 10, c); R(6, 9, 12, 2, '#fff'); R(11, 16, 2, 7, P.out); return; }
   if (id === 'bench'){ R(2, 9, 20, 4, P.out); R(3, 10, 18, 2, '#c48a52'); R(4, 13, 2, 9, P.out); R(18, 13, 2, 9, P.out); R(2, 4, 20, 3, P.out); return; }
@@ -120,7 +140,7 @@ function cfBuildUI(){
     <div class="cf-mcard">
       <header class="cf-mhead"><span class="cf-mlogo">🥤</span><h2>ทำเครื่องดื่ม</h2><span class="cf-coins" id="cfMCoins">🪙 0</span><button class="dg-close" id="cfMClose" aria-label="ปิด">×</button></header>
       <div class="cf-mbody">
-        <div class="cf-preview"><canvas id="cfCup" width="56" height="64"></canvas><div class="cf-stamp" id="cfStamp" hidden></div></div>
+        <div class="cf-preview"><span class="cf-station-pill" id="cfStation"></span><canvas id="cfCup" width="56" height="72"></canvas><div class="cf-stamp" id="cfStamp" hidden></div></div>
         <div class="cf-mright">
           <div class="cf-order">
             <div class="cf-order-tabs" id="cfTabs"></div>
@@ -149,7 +169,7 @@ function cfBuildUI(){
   CF.$('cfStoreBtn').onclick = cfOpenStore;
   CF.$('cfSClose').onclick = () => { CF.$('cfStore').hidden = true; };
   CF.$('cfMClose').onclick = cfCloseMaker;
-  CF.$('cfRestart').onclick = () => { CF.drink = cfEmpty(); CF.blendQ = 0; CF.result = null; CF.step = 'build'; cfRenderMaker(); };
+  CF.$('cfRestart').onclick = () => { cfStopHold(); CF.drink = cfEmpty(); CF.result = null; CF.step = 'build'; CF.sub = 'cup'; CF.pick = {}; cfHintMsg(''); cfRenderMaker(); };
   CF.$('cfFront').addEventListener('pointerdown', cfFrontTap);
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || CF.$('cfScreen').hidden) return;
@@ -232,13 +252,14 @@ function cfFrame(){
   // ลูกค้า
   const slots = cfSlots(); CF.hit = [];
   slots.forEach((s, i) => {
-    const x0 = 76 + i * 46, x = Math.round(x0 + (1 - (s.walk ?? 1)) * 120 + (s.fade ? (s.gone ? -1 : 1) * s.fade * 60 : 0)), y = 76;
+    const x0 = 80 + i * 40, x = Math.round(x0 + (1 - (s.walk ?? 1)) * 120 + (s.fade ? (s.gone ? -1 : 1) * s.fade * 60 : 0)), y = 76;
     g.globalAlpha = s.fade ? 1 - s.fade : 1;
     cfDrawCustomer(g, s.c.look, x, y, s.mood, t);
     if (!s.fade){
       // บับเบิลเมนู + เวลาที่เหลือ
       const bx = x - 4, by = y - 26; RR(bx, by, 30, 22, 4, '#fff'); R(bx + 12, by + 21, 4, 3, '#fff'); R(bx + 12, by + 24, 2, 1, P.out);
-      g.save(); g.translate(bx + 7, by + 2); g.scale(.36, .36); cfDrawCup(g, s.c.ord, 0, 0); g.restore();
+      g.save(); g.translate(bx + 15, by + 19); g.scale(.3, .3); cfDrawCup(g, s.c.ord, 0, 0); g.restore();
+      if (s.c.ord.rush){ R(bx - 3, by - 3, 7, 9, '#f2c94c'); R(bx - 1, by - 1, 3, 5, '#fff'); }
       const left = Math.max(0, (Date.parse(s.c.leave_at) - cfNow()) / (Date.parse(s.c.leave_at) - Date.parse(s.c.arrive_at)));
       R(bx + 3, by + 18, 24, 2, '#e9dccb'); R(bx + 3, by + 18, Math.round(24 * left), 2, left < .25 ? '#e0643c' : left < .5 ? '#f2c94c' : '#3fa89a');
       const cl = CF.claims[s.c.idx]; if (cl && cl.until > Date.now()){ R(bx + 22, by - 3, 9, 9, P.out); R(bx + 23, by - 2, 7, 7, dgColor(cl.by)); }
@@ -259,7 +280,7 @@ function cfFrame(){
   // ของบนเคาน์เตอร์
   O2(g, 10, 98, 26, 16, '#5a5f6a'); R(14, 101, 18, 6, '#a7f0c4'); R(13, 110, 20, 3, '#3d424c');
   for (let i = 0; i < 4; i++){ R(48 + i * 3, 100 - i * 3, 12, 14, P.out); R(49 + i * 3, 101 - i * 3, 10, 12, '#f6f6f2'); }
-  if (cfHas('blender')){ R(262, 92, 16, 3, P.out); R(260, 95, 20, 16, P.out); R(261, 95, 18, 15, '#cfe8f5'); R(263, 101, 14, 8, '#f4a3bd'); R(258, 110, 24, 4, '#5b7fc4'); }
+  if (cfHas('blender')){ R(272, 92, 14, 3, P.out); R(270, 95, 18, 16, P.out); R(271, 95, 16, 15, '#cfe8f5'); R(273, 101, 12, 8, '#f4a3bd'); R(268, 110, 22, 4, '#5b7fc4'); }
   const jar = cfLvl('jar'); R(292, 98, 18, 16, P.out); R(293, 99, 16, 14, '#dff3f0'); for (let i = 0; i < jar * 3 + 1; i++) E(297 + (i * 5) % 10, 110 - Math.floor(i / 2) * 2, 2, 1, '#f2c94c', false);
   if (cfLvl('sign')){ R(140, 6, 40, 12, P.out); R(141, 7, 38, 10, '#e8954a'); for (let i = 0; i < cfLvl('sign'); i++) R(150 + i * 8, 10, 4, 4, '#fff3dc'); }
   if (open){ RR(128, 128, 64, 20, 4, '#3fa89a'); g.fillStyle = '#fff'; g.font = 'bold 11px Mitr, sans-serif'; g.textAlign = 'center'; g.fillText('เปิดแล้ว', 160, 142); }
@@ -307,8 +328,8 @@ function cfRenderQueue(){
   if (!list.length){ box.appendChild(dgEl('div', 'dg-empty', 'ยังไม่มีลูกค้า รอแป๊บหนึ่งนะ…')); return; }
   list.forEach(c => {
     const row = dgEl('button', 'cf-qrow'); row.type = 'button'; row.dataset.idx = c.idx;
-    const cv = document.createElement('canvas'); cv.width = 40; cv.height = 52; const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; cfDrawCup(g, c.ord, 0, 0);
-    const info = dgEl('span', 'cf-qinfo'); info.append(dgEl('b', '', '#' + c.idx + ' ' + cfLookName(c.look)), dgEl('span', '', cfDrinkName(c.ord) + ' · ' + c.price + ' แต้ม'));
+    const cv = document.createElement('canvas'); cv.width = 44; cv.height = 62; const g = cv.getContext('2d'); g.imageSmoothingEnabled = false; cfDrawCup(g, c.ord, 22, 59);
+    const info = dgEl('span', 'cf-qinfo'); info.append(dgEl('b', '', '#' + c.idx + ' ' + cfLookName(c.look) + (c.ord.rush ? ' ⚡ รีบ' : '')), dgEl('span', '', cfDrinkName(c.ord) + ' · ' + c.price + ' แต้ม'));
     const cl = CF.claims[c.idx]; if (cl && cl.until > Date.now() && cl.by !== ME.id) info.appendChild(dgEl('small', '', '✍️ ' + cl.name + ' กำลังทำ'));
     const bar = dgEl('span', 'cf-qbar'); bar.appendChild(document.createElement('i'));
     info.appendChild(bar); row.append(cv, info); row.onclick = () => cfOpenMaker(c.idx); box.appendChild(row);
@@ -344,11 +365,11 @@ function cfRenderStore(){
   const st = CF.st, box = CF.$('cfStoreList'); if (!st) return;
   CF.$('cfStoreNote').textContent = st.open ? 'ซื้อของได้ตอนปิดร้านเท่านั้น (เมนูจะได้ไม่เปลี่ยนกลางวัน)' : 'ของที่ซื้อแล้วใช้ได้ตลอด ส่วนผสมใหม่ = ลูกค้าสั่งเมนูใหม่ได้ (แพงขึ้น)';
   box.replaceChildren();
-  const groups = [['base', 'ฐานเครื่องดื่ม'], ['mix', 'ไซรัป / นม'], ['top', 'ท็อปปิ้ง'], ['machine', 'เครื่อง'], ['upgrade', 'อัปเกรดร้าน']];
+  const groups = [['cup', 'แก้วพิเศษ'], ['base', 'ฐานเครื่องดื่ม'], ['mix', 'ไซรัป / นม'], ['boba', 'ไข่มุก / บุก'], ['top', 'ท็อปปิ้ง'], ['machine', 'เครื่อง'], ['upgrade', 'อัปเกรดร้าน']];
   groups.forEach(([cat, title]) => {
     box.appendChild(dgEl('div', 'dg-label cf-sgroup', title));
     const grid = dgEl('div', 'cf-sgrid');
-    (st.items || []).filter(it => it.cat === cat).forEach(it => {
+    (st.items || []).filter(it => it.cat === cat && !(cat === 'cup' && !it.cost)).forEach(it => {
       const card = dgEl('div', 'cf-sitem'), cv = document.createElement('canvas'); cfPaintIcon(cv, it.id);
       const info = dgEl('div', 'cf-sinfo'); info.appendChild(dgEl('b', '', cfName(it.id)));
       let btn;
@@ -356,7 +377,7 @@ function cfRenderStore(){
         const lv = cfLvl(it.id); info.appendChild(dgEl('small', '', (CF_INFO[it.id][2] || '') + ' · เลเวล ' + lv + '/3'));
         btn = dgEl('button', 'btn ' + (lv >= 3 ? 'soft' : 'primary'), lv >= 3 ? 'เต็มแล้ว' : '🪙 ' + it.costs[lv]); btn.disabled = lv >= 3 || st.open || st.coins < it.costs[lv];
       } else {
-        const own = cfHas(it.id); info.appendChild(dgEl('small', '', cat === 'machine' ? 'ลูกค้าสั่งเมนูปั่นได้ +' + it.price + ' แต้ม' : 'ขายได้ ' + it.price + ' แต้ม/ที่'));
+        const own = cfHas(it.id); info.appendChild(dgEl('small', '', cat === 'machine' ? 'ลูกค้าสั่งเมนูปั่น (เนียน/เกล็ด) ได้ +' + it.price + ' แต้ม' : cat === 'cup' ? CF_INFO[it.id][2] : 'ขายได้ ' + it.price + ' แต้ม/ที่'));
         btn = dgEl('button', 'btn ' + (own ? 'soft' : 'primary'), own ? 'มีแล้ว ✓' : '🪙 ' + it.cost); btn.disabled = own || st.open || st.coins < it.cost;
       }
       btn.onclick = () => cfBuy(it.id);
@@ -372,97 +393,218 @@ async function cfBuy(id){
   finally { CF.busy = false; }
 }
 
-/* ============================ แผงทำเครื่องดื่ม ============================ */
+/* ============================ แผงทำเครื่องดื่ม ============================
+   แท็บหลัก: ส่วนผสม (แก้ว → เทน้ำ → น้ำแข็ง → ไซรัป → ไข่มุก) / ปั่น / ท็อปปิ้ง (วิปครีม → โรย) / เสิร์ฟ
+   มินิเกม: กดค้างเทให้ถึงเส้น, แตะปั๊มไซรัป (สูงสุด 5), ตักไข่มุก (3), ปั่นปล่อยในช่อง, กดค้างวิปครีม 3 ระดับ, แตะโรย (5) */
+const CF_LIMIT = { mix: 5, boba: 3, top: 5 };
+const CF_SUB = { build: [['cup', 'แก้ว'], ['pour', 'เทน้ำ'], ['ice', 'น้ำแข็ง'], ['syrup', 'ไซรัป'], ['boba', 'ไข่มุก']], top: [['cream', 'วิปครีม'], ['sprinkle', 'โรยหน้า']] };
+const CF_POUR_SEC = { cup_s: 1.5, cup_m: 1.9, cup_l: 2.4, mason: 2.1, gold: 1.9 };
+const CF_CREAM_BANDS = [[15, 40], [40, 70], [70, 95]];
 function cfOpenMaker(idx){
   const c = cfCust(idx); if (!c || c.served_at) return;
-  if (CF.sel !== idx || CF.result){ CF.drink = cfEmpty(); CF.blendQ = 0; CF.step = 'build'; CF.result = null; }
+  if (CF.sel !== idx || CF.result){ CF.drink = cfEmpty(); CF.step = 'build'; CF.sub = 'cup'; CF.result = null; CF.pick = {}; }
   CF.sel = idx; CF.$('cfMake').hidden = false; cfHintMsg('');
   cfBroadcast('claim', { idx, name: dgMeName() }); CF.claims[idx] = { by: ME.id, name: dgMeName(), until: Date.now() + 45000 };
   cfRenderMaker();
 }
-function cfCloseMaker(){ CF.$('cfMake').hidden = true; cfUnclaim(); if (CF.result){ CF.result = null; CF.sel = null; } }
+function cfCloseMaker(){ cfStopHold(); CF.$('cfMake').hidden = true; cfUnclaim(); if (CF.result){ CF.result = null; CF.sel = null; } }
 function cfUnclaim(){ if (CF.sel){ cfBroadcast('unclaim', { idx: CF.sel }); delete CF.claims[CF.sel]; } }
 function cfHintMsg(t){ CF.hintText = t; const h = CF.$('cfHint'); if (h) h.textContent = t; }
-function cfSteps(){ const s = [['build', 'ใส่ส่วนผสม'], ['top', 'ท็อปปิ้ง'], ['serve', 'เสิร์ฟ']]; if (cfHas('blender')) s.splice(1, 0, ['blend', 'ปั่น']); return s; }
-/* ส่วนผสมแต่ละอย่างตรงกับที่สั่งไหม */
+function cfSteps(){ const s = [['build', 'ส่วนผสม'], ['top', 'ท็อปปิ้ง'], ['serve', 'เสิร์ฟ']]; if (cfHas('blender')) s.splice(1, 0, ['blend', 'ปั่น']); return s; }
+const cfOwned = cat => (CF.st.items || []).filter(it => it.cat === cat && cfHas(it.id));
+const cfFillOk = (o, d) => d.base === o.base && d.fill < 100 && Math.abs(d.fill - (o.line || 80)) <= 4;
+/* สูตรที่สั่งเทียบกับแก้วที่ทำ: ใช้ทั้งชิปสูตรและติ๊กถูกบนแท็บ */
 function cfMatch(o, d){
-  const r = [{ id: o.base, n: 1, ok: d.base === o.base, base: true }];
-  r.push({ id: 'ice', n: o.ice ? 1 : 0, ok: !!d.ice === !!o.ice, flag: true });
-  Object.keys(o.items || {}).forEach(k => r.push({ id: k, n: o.items[k], ok: (d.items[k] || 0) === o.items[k] }));
-  if (o.blend) r.push({ id: 'blender', n: 1, ok: !!d.blend, flag: true });
+  const r = [{ g: 'build', id: o.size || 'cup_m', n: 1, ok: d.size === (o.size || 'cup_m'), label: cfName(o.size || 'cup_m') }];
+  r.push({ g: 'build', id: o.base, n: 1, ok: cfFillOk(o, d), label: cfName(o.base) + ' ถึงเส้น' });
+  r.push({ g: 'build', id: 'ice', n: o.ice, ok: !!d.ice === !!o.ice, label: o.ice ? 'น้ำแข็ง' : 'ไม่ใส่น้ำแข็ง' });
+  const items = o.items || {}, keys = new Set([...Object.keys(items), ...Object.keys(d.items || {})]);
+  keys.forEach(k => { const cat = (cfItem(k) || {}).cat; if (!items[k] && !(d.items || {})[k]) return;
+    r.push({ g: cat === 'top' ? 'top' : 'build', id: k, n: items[k] || 0, ok: (d.items[k] || 0) === (items[k] || 0), label: items[k] ? cfName(k) + ' ×' + items[k] : 'ไม่ได้สั่ง ' + cfName(k) }); });
+  if (o.blend || d.blend) r.push({ g: 'blend', id: o.blend === 2 ? 'chunky' : o.blend ? 'smooth' : 'blender', n: 1, ok: d.blend === (o.blend || 0) && (!o.blend || d.blendq >= 80), label: o.blend === 2 ? 'ปั่นเกล็ด' : o.blend ? 'ปั่นเนียน' : 'ไม่ได้สั่งปั่น' });
+  if (o.cream || d.cream) r.push({ g: 'top', id: 'whip', n: o.cream || 0, ok: (d.cream || 0) === (o.cream || 0), label: 'วิป' + (o.cream ? CF_CREAM[o.cream] : ' ไม่ได้สั่ง') });
   return r;
 }
+function cfGroupOk(o, d, g){ return cfMatch(o, d).filter(m => m.g === g).every(m => m.ok); }
+function cfDrawPreview(){
+  const d = CF.drink || cfEmpty(), c = cfCust(CF.sel), g = CF.cctx;
+  g.clearRect(0, 0, 56, 72);
+  cfDrawCup(g, d.size ? d : Object.assign({}, d, { size: 'cup_m' }), 28, 69, CF.sub === 'pour' && CF.step === 'build' && c ? { line: c.ord.line || 80 } : null);
+  if (!d.size){ g.globalAlpha = .5; g.fillStyle = '#fff8f2'; g.fillRect(0, 0, 56, 72); g.globalAlpha = 1; }
+}
 function cfRenderMaker(){
-  const c = cfCust(CF.sel), d = CF.drink || cfEmpty();
-  // แท็บลูกค้า
+  const c = cfCust(CF.sel), d = CF.drink || (CF.drink = cfEmpty());
   const tabs = CF.$('cfTabs'); tabs.replaceChildren();
-  cfWaiting().forEach(w => { const b = dgEl('button', 'cf-tab' + (w.idx === CF.sel ? ' on' : ''), '#' + w.idx); b.onclick = () => cfOpenMaker(w.idx); tabs.appendChild(b); });
+  cfWaiting().forEach(w => { const b = dgEl('button', 'cf-tab' + (w.idx === CF.sel ? ' on' : ''), '#' + w.idx + (w.ord.rush ? '⚡' : '')); b.onclick = () => cfOpenMaker(w.idx); tabs.appendChild(b); });
   if (!c){ CF.$('cfOrderName').textContent = 'ลูกค้าคนนี้ไม่อยู่แล้ว'; CF.$('cfRecipe').replaceChildren(); CF.$('cfStepBody').replaceChildren(); return; }
-  CF.$('cfOrderName').textContent = '#' + c.idx + ' · ' + cfLookName(c.look) + ' · ' + cfDrinkName(c.ord) + ' · ' + c.price + ' แต้ม';
-  // สูตรที่สั่ง + เครื่องหมายถูก
+  CF.$('cfOrderName').textContent = '#' + c.idx + ' · ' + cfLookName(c.look) + (c.ord.rush ? ' ⚡ รีบ (ทิปเยอะ)' : '') + ' · ' + c.price + ' แต้ม';
   const rec = CF.$('cfRecipe'); rec.replaceChildren();
   cfMatch(c.ord, d).forEach(m => {
-    if (m.flag && !m.n && m.id === 'ice'){ const ch = dgEl('span', 'cf-rchip' + (m.ok ? ' ok' : ''), 'ไม่ใส่น้ำแข็ง'); rec.appendChild(ch); return; }
-    const ch = dgEl('span', 'cf-rchip' + (m.ok ? ' ok' : '')), cv = document.createElement('canvas'); cfPaintIcon(cv, m.id);
-    ch.append(cv, dgEl('span', '', (m.id === 'blender' ? 'ปั่น' : cfName(m.id)) + (m.n > 1 ? ' ×' + m.n : '')));
-    rec.appendChild(ch);
+    if (!m.n && m.ok && m.id !== 'ice') return;
+    const ch = dgEl('span', 'cf-rchip' + (m.ok ? ' ok' : '') + (!m.n && m.id !== 'ice' ? ' extra' : '')), cv = document.createElement('canvas'); cfPaintIcon(cv, m.id);
+    ch.append(cv, dgEl('span', '', m.label)); rec.appendChild(ch);
   });
-  // ขั้นตอน
   const steps = CF.$('cfSteps'); steps.replaceChildren();
-  cfSteps().forEach(([id, label]) => { const b = dgEl('button', 'cf-step' + (CF.step === id ? ' on' : ''), label); b.onclick = () => { if (!CF.result){ CF.step = id; cfRenderMaker(); } }; steps.appendChild(b); });
+  cfSteps().forEach(([id, label]) => {
+    const done = id !== 'serve' && cfGroupOk(c.ord, d, id) && (id !== 'build' || d.size);
+    const b = dgEl('button', 'cf-step' + (CF.step === id ? ' on' : '') + (done && CF.step !== id ? ' done' : ''), (done && CF.step !== id ? '✓ ' : '') + label);
+    b.onclick = () => { if (CF.result) return; cfStopHold(); cfHintMsg(''); CF.step = id; CF.sub = (CF_SUB[id] || [[null]])[0][0]; cfRenderMaker(); };
+    steps.appendChild(b);
+  });
   const body = CF.$('cfStepBody'); body.replaceChildren();
-  const g = CF.cctx; g.clearRect(0, 0, 56, 64); cfDrawCup(g, d, 8, 6);
-  const stamp = CF.$('cfStamp'); stamp.hidden = !CF.result;
-  CF.$('cfRestart').hidden = !!CF.result;
-  if (CF.result){ cfRenderResult(body); return; }
-  const grid = cat => { const gr = dgEl('div', 'cf-igrid'); body.appendChild(gr); return gr; };
-  const itemBtn = (gr, id, count, onTap, max) => {
-    const b = dgEl('button', 'cf-ibtn' + (count ? ' on' : '')), cv = document.createElement('canvas'); cfPaintIcon(cv, id);
-    b.append(cv, dgEl('span', '', cfName(id))); if (count > 1 || (max > 1 && count)) b.appendChild(dgEl('em', '', '×' + count));
-    b.onclick = () => { onTap(); tone(520 + Math.random() * 120, 0, .05, 'sine', .05); cfRenderMaker(); };
-    gr.appendChild(b);
-  };
-  if (CF.step === 'build'){
-    body.appendChild(dgEl('div', 'dg-label', 'ฐานเครื่องดื่ม (เลือก 1)'));
-    let gr = grid(); (CF.st.items || []).filter(it => it.cat === 'base' && cfHas(it.id)).forEach(it => itemBtn(gr, it.id, d.base === it.id ? 1 : 0, () => { d.base = d.base === it.id ? null : it.id; }, 1));
-    body.appendChild(dgEl('div', 'dg-label', 'น้ำแข็ง / ไซรัป / นม (แตะซ้ำเพิ่มได้ถึง 3)'));
-    gr = grid(); itemBtn(gr, 'ice', d.ice, () => { d.ice = d.ice ? 0 : 1; }, 1);
-    (CF.st.items || []).filter(it => it.cat === 'mix' && cfHas(it.id)).forEach(it => itemBtn(gr, it.id, d.items[it.id] || 0, () => { d.items[it.id] = ((d.items[it.id] || 0) + 1) % 4; if (!d.items[it.id]) delete d.items[it.id]; }, 3));
-  } else if (CF.step === 'top'){
-    body.appendChild(dgEl('div', 'dg-label', 'ท็อปปิ้ง (แตะซ้ำเพิ่ม แตะครั้งที่ 4 เอาออก)'));
-    const gr = grid(); (CF.st.items || []).filter(it => it.cat === 'top' && cfHas(it.id)).forEach(it => itemBtn(gr, it.id, d.items[it.id] || 0, () => { d.items[it.id] = ((d.items[it.id] || 0) + 1) % 4; if (!d.items[it.id]) delete d.items[it.id]; }, 3));
-  } else if (CF.step === 'blend'){
-    cfRenderBlend(body, d);
-  } else {
-    const ready = !!d.base;
-    body.appendChild(dgEl('p', 'dg-note', ready ? 'ตรวจแก้วให้ตรงกับที่ลูกค้าสั่ง (ช่องสีเขียว = ตรงแล้ว) แล้วกดเสิร์ฟ' : 'ยังไม่ได้ใส่ฐานเครื่องดื่ม กลับไปขั้น "ใส่ส่วนผสม" ก่อน'));
-    const b = dgEl('button', 'btn primary cf-serve', '✨ เสิร์ฟให้ ' + cfLookName(c.look)); b.disabled = !ready || CF.busy; b.onclick = cfServe; body.appendChild(b);
+  CF.$('cfStamp').hidden = !CF.result; CF.$('cfRestart').hidden = !!CF.result;
+  const station = CF.$('cfStation'); station.textContent = '';
+  cfDrawPreview();
+  if (CF.result){ station.textContent = '✨ เสิร์ฟแล้ว'; cfRenderResult(body); return; }
+  // แถบสถานีย่อย
+  const subs = CF_SUB[CF.step];
+  if (subs){
+    const row = dgEl('div', 'cf-subs');
+    subs.forEach(([id, label]) => { const b = dgEl('button', 'cf-sub' + (CF.sub === id ? ' on' : ''), label); b.onclick = () => { cfStopHold(); cfHintMsg(''); CF.sub = id; cfRenderMaker(); }; row.appendChild(b); });
+    body.appendChild(row);
+  }
+  const key = CF.step === 'build' || CF.step === 'top' ? CF.sub : CF.step;
+  station.textContent = { cup: '🥤 เลือกแก้ว', pour: '🫗 เทน้ำ', ice: '🧊 น้ำแข็ง', syrup: '🍯 ไซรัป', boba: '⚫ ไข่มุก', blend: '🌀 เครื่องปั่น', cream: '🍦 วิปครีม', sprinkle: '✨ โรยหน้า', serve: '🛎 เสิร์ฟ' }[key] || '';
+  const area = dgEl('div', 'cf-station'); body.appendChild(area);
+  ({ cup: cfStCup, pour: cfStPour, ice: cfStIce, syrup: cfStPump, boba: cfStPump, blend: cfStBlend, cream: cfStCream, sprinkle: cfStPump, serve: cfStServe })[key](area, c, d, key);
+  if (subs){
+    const i = subs.findIndex(s => s[0] === CF.sub), next = dgEl('button', 'btn primary cf-next', 'ถัดไป ✓');
+    next.onclick = () => { cfStopHold(); cfHintMsg(''); if (i < subs.length - 1) CF.sub = subs[i + 1][0]; else { const st = cfSteps(), j = st.findIndex(s => s[0] === CF.step); CF.step = st[j + 1][0]; CF.sub = (CF_SUB[CF.step] || [[null]])[0][0]; } cfRenderMaker(); };
+    body.appendChild(next);
   }
   CF.$('cfHint').textContent = CF.hintText || '';
 }
-/* ปั่น: กดค้างให้เข็มขึ้น ปล่อยในช่องเขียว (70–90%) = เนียนสุด */
-function cfRenderBlend(body, d){
-  body.appendChild(dgEl('p', 'dg-note', d.blend ? 'ปั่นแล้ว ความเนียน ' + CF.blendQ + '% · ปั่นใหม่ได้ หรือแตะ "ไม่ปั่น"' : 'กดค้างที่ปุ่ม แล้วปล่อยตอนเข็มอยู่ในช่องสีเขียว (เมนูที่ไม่ได้สั่งปั่น อย่าปั่นนะ)'));
+const cfClick = () => tone(520 + Math.random() * 120, 0, .05, 'sine', .05);
+function cfChoice(area, list, sel, onPick, badge){
+  const gr = dgEl('div', 'cf-igrid');
+  list.forEach(id => { const b = dgEl('button', 'cf-ibtn' + (sel === id ? ' on' : '')), cv = document.createElement('canvas'); cfPaintIcon(cv, id);
+    b.append(cv, dgEl('span', '', cfName(id))); const n = badge && badge(id); if (n) b.appendChild(dgEl('em', '', '×' + n));
+    b.onclick = () => { cfClick(); onPick(id); cfRenderMaker(); }; gr.appendChild(b); });
+  area.appendChild(gr);
+}
+function cfStCup(area, c, d){
+  const owned = (CF.st.items || []).filter(it => it.cat === 'cup' && cfHas(it.id)).map(it => it.id);
+  cfChoice(area, owned, d.size, id => { if (d.size !== id && d.fill > 0){ d.fill = 0; cfHintMsg('เปลี่ยนแก้ว น้ำที่เทไว้เทใหม่นะ'); } d.size = id; });
+  cfHintMsg(d.size ? '' : 'เลือกแก้วก่อน!');
+}
+/* กดค้างค้างเท ปล่อยให้พอดีเส้น — ใช้ร่วมกับวิปครีม (gauge แนวตั้ง) */
+function cfGauge(marks, level, color){
+  const g = dgEl('div', 'cf-gauge'), fillEl = dgEl('i', ''); fillEl.style.height = Math.min(100, level) + '%'; fillEl.style.background = color;
+  g.appendChild(fillEl);
+  marks.forEach(([pos, label, on]) => { const m = dgEl('span', 'cf-mark' + (on ? ' on' : ''), label); m.style.bottom = pos + '%'; g.appendChild(m); });
+  return { el: g, set: v => { fillEl.style.height = Math.min(100, v) + '%'; } };
+}
+function cfHoldButton(label, sub, onTick, onEnd, disabled){
+  const b = dgEl('button', 'cf-hold'), t = dgEl('b', '', label); b.append(t, dgEl('small', '', sub)); b.disabled = !!disabled;
+  const start = e => { e.preventDefault(); if (CF.hold || b.disabled) return; try { b.setPointerCapture(e.pointerId); } catch (_){}
+    b.classList.add('down'); let last = performance.now();
+    CF.hold = { stop: () => { clearInterval(CF.hold.iv); b.classList.remove('down'); CF.hold = null; onEnd(); } };
+    CF.hold.iv = setInterval(() => { const now = performance.now(); onTick((now - last) / 1000); last = now; }, 30); };
+  const stop = () => { if (CF.hold) CF.hold.stop(); };
+  b.addEventListener('pointerdown', start); b.addEventListener('pointerup', stop); b.addEventListener('pointercancel', stop); b.addEventListener('lostpointercapture', stop);
+  b.addEventListener('contextmenu', e => e.preventDefault());
+  return b;
+}
+function cfStopHold(){ if (CF.hold) CF.hold.stop(); }
+function cfStPour(area, c, d){
+  const line = c.ord.line || 80;
+  area.appendChild(dgEl('div', 'dg-label', 'เลือกน้ำ'));
+  cfChoice(area, cfOwned('base').map(it => it.id), d.base, id => { if (d.base !== id){ if (d.fill > 0) cfHintMsg('เปลี่ยนน้ำ เทใหม่ตั้งแต่ต้น'); d.base = id; d.fill = 0; } });
+  const row = dgEl('div', 'cf-pour'), gauge = cfGauge([[line, 'เส้น', true]], d.fill, d.base ? CF_INFO[d.base][1] : '#eee');
+  const sec = CF_POUR_SEC[d.size || 'cup_m'];
+  const btn = cfHoldButton('กดค้างเพื่อเท', d.base ? cfName(d.base) : 'เลือกน้ำก่อน', dt => {
+    d.fill = Math.min(100, d.fill + dt * 100 / sec); gauge.set(d.fill); cfDrawPreview();
+    if (d.fill >= 100){ cfStopHold(); }
+  }, () => {
+    const diff = Math.abs(d.fill - line);
+    cfHintMsg(d.fill >= 100 ? 'ล้นแก้ว! กด "เทออก" แล้วเทใหม่' : diff <= 4 ? 'พอดีเป๊ะ! ✨' : d.fill < line ? 'ยังไม่ถึงเส้น กดค้างเทเพิ่มได้' : 'เกินเส้นไปนิด');
+    if (d.fill < 100 && diff <= 4) sfxSnap(); cfRenderMaker();
+  }, !d.base || !d.size);
+  const side = dgEl('div', 'cf-pside'); side.append(btn);
+  const out = dgEl('button', 'btn soft', 'เทออก'); out.disabled = !d.fill; out.onclick = () => { d.fill = 0; cfHintMsg(''); cfRenderMaker(); };
+  side.append(dgEl('div', 'cf-pinfo', d.fill ? 'เทแล้ว ' + Math.round(d.fill) + '% (เส้นอยู่ที่ ' + line + '%)' : 'ปล่อยมือตอนน้ำถึงเส้นพอดี'), out);
+  row.append(gauge.el, side); area.appendChild(row);
+  if (!d.size) cfHintMsg('เลือกแก้วก่อนนะ');
+}
+function cfStIce(area, c, d){
+  const row = dgEl('div', 'cf-igrid cf-big');
+  [[1, 'ใส่น้ำแข็ง'], [0, 'ไม่ใส่']].forEach(([v, label]) => { const b = dgEl('button', 'cf-ibtn' + ((d.ice || 0) === v ? ' on' : '')), cv = document.createElement('canvas'); cfPaintIcon(cv, v ? 'ice' : 'cup_m');
+    b.append(cv, dgEl('span', '', label)); b.onclick = () => { cfClick(); d.ice = v; cfRenderMaker(); }; row.appendChild(b); });
+  area.appendChild(row);
+  area.appendChild(dgEl('p', 'dg-note', 'ออเดอร์: ' + (c.ord.ice ? 'ใส่น้ำแข็ง' : 'ไม่ใส่น้ำแข็ง') + (cfHas('blender') ? ' · เมนูปั่นต้องใส่น้ำแข็ง' : '')));
+}
+/* ไซรัป / ไข่มุก / โรยหน้า: เลือกของ แล้วแตะปุ่มใหญ่ทีละครั้ง */
+function cfStPump(area, c, d, key){
+  const cat = { syrup: 'mix', boba: 'boba', sprinkle: 'top' }[key], max = CF_LIMIT[cat], owned = cfOwned(cat).map(it => it.id);
+  const ordered = owned.filter(id => (c.ord.items || {})[id]);
+  if (!CF.pick[cat] || !owned.includes(CF.pick[cat])) CF.pick[cat] = ordered[0] || owned[0];
+  const id = CF.pick[cat];
+  cfChoice(area, owned, id, x => { CF.pick[cat] = x; }, x => d.items[x] || 0);
+  if (!id) return;
+  const n = d.items[id] || 0, want = (c.ord.items || {})[id] || 0;
+  const verb = { syrup: 'ปั๊ม', boba: 'ตัก', sprinkle: 'โรย' }[key];
+  const row = dgEl('div', 'cf-pump');
+  const big = dgEl('button', 'cf-hold cf-tap'), cv = document.createElement('canvas'); cfPaintIcon(cv, id);
+  big.append(cv, dgEl('b', '', verb), dgEl('small', '', cfName(id)));
+  big.disabled = n >= max;
+  big.onclick = () => { d.items[id] = Math.min(max, (d.items[id] || 0) + 1); tone(300 + d.items[id] * 70, 0, .07, 'triangle', .06); big.classList.remove('pop'); void big.offsetWidth; big.classList.add('pop'); cfRenderMaker(); };
+  const side = dgEl('div', 'cf-pcount'); side.append(dgEl('strong', '', String(n)), dgEl('span', '', verb + 'แล้ว'));
+  const clr = dgEl('button', 'btn soft', 'ล้าง'); clr.disabled = !n; clr.onclick = () => { delete d.items[id]; cfRenderMaker(); }; side.appendChild(clr);
+  row.append(big, side); area.appendChild(row);
+  const dots = dgEl('div', 'cf-dots'); for (let i = 0; i < max; i++) dots.appendChild(dgEl('i', i < n ? (i < want ? 'on' : 'over') : i < want ? 'want' : ''));
+  area.appendChild(dots);
+  area.appendChild(dgEl('p', 'cf-want', want ? 'ออเดอร์อยากได้ ' + want + ' ที' + (n === want ? ' ✓' : n > want ? ' (เกินแล้ว)' : '') : 'ออเดอร์ไม่ได้สั่ง' + cfName(id) + (n ? ' — กดล้างออกนะ' : '')));
+}
+/* ปั่น: เลือกแบบ แล้วกดค้าง ปล่อยในช่องของแบบนั้น (เกล็ด 35–55%, เนียน 70–90%) */
+function cfStBlend(area, c, d){
+  const want = c.ord.blend || 0;
+  const row = dgEl('div', 'cf-igrid cf-big');
+  [[1, 'smooth', 'เนียน'], [2, 'chunky', 'มีเกล็ด'], [0, 'cup_m', 'ไม่ปั่น']].forEach(([v, icon, label]) => {
+    const b = dgEl('button', 'cf-ibtn' + ((CF.pick.blend ?? d.blend) === v ? ' on' : '')), cv = document.createElement('canvas'); cfPaintIcon(cv, icon);
+    b.append(cv, dgEl('span', '', label)); b.onclick = () => { cfClick(); CF.pick.blend = v; if (!v){ d.blend = 0; d.blendq = 0; } cfRenderMaker(); }; row.appendChild(b); });
+  area.appendChild(row);
+  const mode = CF.pick.blend ?? (d.blend || (want || 1));
+  area.appendChild(dgEl('p', 'cf-want', 'ออเดอร์: ' + (want === 2 ? 'ปั่นแบบมีเกล็ด' : want ? 'ปั่นเนียน' : 'ไม่ปั่น') + (d.blend ? ' · ปั่นแล้ว (' + (d.blend === 2 ? 'เกล็ด' : 'เนียน') + ' ' + d.blendq + '%)' : '')));
+  if (!mode) return;
   const meter = dgEl('div', 'cf-meter'), zone = dgEl('span', 'cf-zone'), needle = dgEl('i', 'cf-needle');
-  meter.append(zone, needle); body.appendChild(meter);
-  needle.style.left = (d.blend ? CF.blendQ ? CF.blendPos || 0 : 0 : 0) + '%';
-  const row = dgEl('div', 'dg-actions'), hold = dgEl('button', 'btn primary cf-hold', '🌀 กดค้างเพื่อปั่น'), off = dgEl('button', 'btn soft', 'ไม่ปั่น');
-  off.onclick = () => { d.blend = 0; CF.blendQ = 0; cfRenderMaker(); };
-  const start = e => { e.preventDefault(); if (CF.blendHold) return; hold.setPointerCapture && e.pointerId != null && hold.setPointerCapture(e.pointerId);
-    const t0 = performance.now(); CF.blendHold = setInterval(() => { const p = Math.min(100, (performance.now() - t0) / 22); CF.blendPos = p; needle.style.left = p + '%'; if (Math.floor(p) % 8 === 0) tone(140 + p * 3, 0, .04, 'sawtooth', .025); }, 30); };
-  const stop = () => { if (!CF.blendHold) return; clearInterval(CF.blendHold); CF.blendHold = null;
-    const p = CF.blendPos || 0; CF.blendQ = p >= 70 && p <= 90 ? 100 : Math.max(0, Math.round(100 - Math.min(Math.abs(p - 70), Math.abs(p - 90)) * 2.5));
-    d.blend = 1; d.ice = 1; if (CF.blendQ === 100) sfxSnap(); cfRenderMaker(); };
-  hold.addEventListener('pointerdown', start); hold.addEventListener('pointerup', stop); hold.addEventListener('pointercancel', stop); hold.addEventListener('lostpointercapture', stop);
-  row.append(hold, off); body.appendChild(row);
+  const [z0, z1] = mode === 2 ? [35, 55] : [70, 90]; zone.style.left = z0 + '%'; zone.style.width = (z1 - z0) + '%'; zone.textContent = mode === 2 ? 'เกล็ด' : 'เนียน';
+  meter.append(zone, needle); area.appendChild(meter);
+  let pos = 0;
+  const btn = cfHoldButton('กดค้างเพื่อปั่น', mode === 2 ? 'ปล่อยในช่อง "เกล็ด"' : 'ปล่อยในช่อง "เนียน"', dt => {
+    pos = Math.min(100, pos + dt * 45); needle.style.left = pos + '%'; if (Math.random() < .3) tone(140 + pos * 3, 0, .04, 'sawtooth', .02);
+  }, () => {
+    d.blend = mode; d.ice = 1;
+    d.blendq = pos >= z0 && pos <= z1 ? 100 : Math.max(0, Math.round(100 - Math.min(Math.abs(pos - z0), Math.abs(pos - z1)) * 4));
+    cfHintMsg(d.blendq === 100 ? 'ปั่นได้พอดี! ✨' : pos < z0 ? 'ปั่นน้อยไป' : 'ปั่นนานไป'); if (d.blendq === 100) sfxSnap(); cfRenderMaker();
+  }, !d.base);
+  area.appendChild(btn);
+  if (!d.base) cfHintMsg('เทน้ำก่อนแล้วค่อยปั่น');
+}
+function cfStCream(area, c, d){
+  const want = c.ord.cream || 0;
+  if (!cfHas('whip')){ area.appendChild(dgEl('p', 'dg-note', 'ยังไม่มีวิปครีม')); return; }
+  let lv = [0, 27, 55, 82][d.cream || 0];
+  const row = dgEl('div', 'cf-pour'), gauge = cfGauge(CF_CREAM_BANDS.map(([a, b], i) => [(a + b) / 2, CF_CREAM[i + 1], want === i + 1]), lv, '#f3e4c8');
+  const btn = cfHoldButton('กดค้างเพื่อบีบวิป', 'ออเดอร์: ' + CF_CREAM[want], dt => {
+    lv = Math.min(100, lv + dt * 40); gauge.set(lv); d.cream = lv >= 70 ? 3 : lv >= 40 ? 2 : lv >= 15 ? 1 : 0; cfDrawPreview();
+  }, () => { cfHintMsg(lv > 95 ? 'เยอะล้นแก้ว! กด "ไม่ใส่วิป" แล้วบีบใหม่' : 'วิป: ' + CF_CREAM[d.cream] + (d.cream === want ? ' ✓' : '')); if (lv > 95) d.cream = 3; cfRenderMaker(); });
+  const side = dgEl('div', 'cf-pside'); side.append(btn);
+  const none = dgEl('button', 'btn soft', 'ไม่ใส่วิป'); none.onclick = () => { d.cream = 0; cfHintMsg(''); cfRenderMaker(); };
+  side.append(dgEl('div', 'cf-pinfo', 'ตอนนี้: ' + CF_CREAM[d.cream || 0] + ' · ปล่อยมือในช่องที่ลูกค้าสั่ง'), none);
+  row.append(gauge.el, side); area.appendChild(row);
+}
+function cfStServe(area, c, d){
+  const miss = cfMatch(c.ord, d).filter(m => !m.ok);
+  area.appendChild(dgEl('p', 'dg-note', !d.size || !d.base ? 'ยังไม่ได้เลือกแก้วหรือเทน้ำ กลับไปแท็บ "ส่วนผสม" ก่อน' : miss.length ? 'ยังไม่ตรงอีก ' + miss.length + ' อย่าง (ชิปสีชมพูด้านบน) จะเสิร์ฟเลยก็ได้ แต่คะแนนจะลด' : 'ครบทุกอย่างแล้ว เสิร์ฟได้เลย! ✨'));
+  const b = dgEl('button', 'btn primary cf-serve', '✨ เสิร์ฟให้ ' + cfLookName(c.look)); b.disabled = !d.size || !d.base || CF.busy; b.onclick = cfServe; area.appendChild(b);
 }
 async function cfServe(){
   const c = cfCust(CF.sel); if (!c || CF.busy) return;
   CF.busy = true; cfRenderMaker();
   try {
-    const r = await dgRpc('cafe_serve', { p_player_id: ME.id, p_name: dgMeName(), p_day: CF.st.day, p_idx: c.idx, p_drink: CF.drink, p_blend_q: CF.blendQ });
+    const r = await dgRpc('cafe_serve', { p_player_id: ME.id, p_name: dgMeName(), p_day: CF.st.day, p_idx: c.idx, p_drink: CF.drink });
     if (r.ok){
-      CF.result = r; CF.seenServed.add(CF.st.day + ':' + c.idx);
+      CF.result = r; CF.hintText = ''; CF.seenServed.add(CF.st.day + ':' + c.idx);
       r.score === 100 ? sfxDone() : r.score >= 50 ? sfxSnap() : sfxSet();
       cfBroadcast('unclaim', { idx: c.idx }); cfBroadcast('state'); delete CF.claims[c.idx];
     } else cfHintMsg(r.message || 'เสิร์ฟไม่สำเร็จ');
@@ -476,7 +618,9 @@ function cfRenderResult(body){
   stamp.className = 'cf-stamp' + (r.score >= 80 ? ' good' : r.score < 50 ? ' bad' : '');
   const card = dgEl('div', 'cf-result');
   card.appendChild(dgEl('div', 'cf-stars', '★'.repeat(stars) + '☆'.repeat(5 - stars)));
-  [['ส่วนผสม', r.build], ['ท็อปปิ้ง', r.top], ['ปั่น', r.blend]].forEach(([a, v]) => {
+  const c = cfCust(CF.sel), showBlend = cfHas('blender') || (c && c.ord.blend);
+  [['ส่วนผสม', r.build], ['เติมน้ำ', r.fill], ['ปั่น', showBlend ? r.blend : null], ['ท็อปปิ้ง', r.top]].forEach(([a, v]) => {
+    if (v == null) return;
     const row = dgEl('div', 'cf-rrow'), bar = dgEl('span', 'cf-rbar'), i = document.createElement('i'); i.style.width = v + '%'; bar.appendChild(i);
     row.append(dgEl('span', '', a), bar, dgEl('b', '', v + '%')); card.appendChild(row);
   });
