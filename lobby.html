@@ -6556,6 +6556,8 @@ function addMsg(m, fresh){
   if (document.body.matches('.puzzle-open,.draw-open') || !a) ticker(m);
   if (m.k !== ME.id) tone(880, 0, .06, 'sine', .05);
 }
+/* brighten (f > 1) or darken (f < 1) a #rrggbb colour */
+function shade(c, f){ const n = parseInt(c.slice(1), 16), ch = s => Math.max(0, Math.min(255, Math.round(((n >> s) & 255) * f + (f > 1 ? 24 : 0)))); return '#' + [16, 8, 0].map(s => ch(s).toString(16).padStart(2, '0')).join(''); }
 /* name colour readable on the dark panel */
 function nameInk(c){ if (!c || c[0] !== '#') return '#ffd9a8'; const n = parseInt(c.slice(1), 16), l = (n >> 16) * .3 + (n >> 8 & 255) * .59 + (n & 255) * .11; return l < 110 ? shade(c, 1.7) : c; }
 /* a little face for the chat log */
