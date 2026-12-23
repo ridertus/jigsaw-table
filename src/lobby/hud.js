@@ -37,7 +37,7 @@ $('#tr').onclick = () => tray.scrollBy({ left: tray.clientWidth * .8, behavior: 
 tray.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)){ tray.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 function complete(silent){
   S.doneShown = true; if (!S.doneAt) S.doneAt = Date.now();
-  resetView(true); tickTime(); playDone();
+  resetView(true); tickTime(); playDone(); pqFinished(silent);
   $('#done').hidden = false; $('#full').classList.add('show');
   if (silent) return;
   sfxDone();

@@ -414,17 +414,17 @@ function openPuzzle(){
 function closePuzzle(){ if (drag) cancelDrag(false); pend = null; $('#game').hidden = true; document.body.classList.remove('puzzle-open'); }
 $('#backBtn').onclick = closePuzzle;
 $('#againBtn').onclick = () => openSetup();
-$('#viewBtn').onclick = () => { $('#done').hidden = true; };
+$('#viewBtn').onclick = () => { pqHold(true); $('#done').hidden = true; };
 $('#newPuzzleBtn').onclick = () => openSetup();
 
 /* new puzzle sheet */
-const pick = { src: null, count: 48, cols: 0, rows: 0, E: null };
+const pick = { src: null, count: PQ.n, cols: 0, rows: 0, E: null };
 const prev = $('#prev');
 function refreshPick(){
   const ar = pick.src.width / pick.src.height;
   [pick.cols, pick.rows] = gridFor(pick.count, ar);
   pick.E = makeEdges(pick.cols, pick.rows);
-  renderChips(); drawPreview();
+  renderChips(); drawPreview(); pqPrefs();
   const n = pick.cols * pick.rows;
   $('#gridHint').textContent = `รูปนี้จะได้ ${pick.cols} × ${pick.rows} = ${n} ชิ้น` + (n !== pick.count ? ` (ปรับจาก ${pick.count} ให้ชิ้นออกมาเป็นสี่เหลี่ยมพอดีรูป)` : '');
   $('#startBtn').textContent = `วางบนโต๊ะ · ${n} ชิ้น`;
@@ -462,13 +462,8 @@ function drawPreview(){
   g.lineJoin = 'round'; g.strokeStyle = 'rgba(40,20,10,.35)'; g.lineWidth = 3; strokeAll();
   g.strokeStyle = 'rgba(255,255,255,.92)'; g.lineWidth = 1.3; strokeAll();
 }
-$('#file').addEventListener('change', e => {
-  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
-  const url = URL.createObjectURL(file), img = new Image();
-  img.onload = () => { pick.src = toSrc(img); URL.revokeObjectURL(url); refreshPick(); };
-  img.onerror = () => { URL.revokeObjectURL(url); $('#setupErr').textContent = 'เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่น'; };
-  img.src = url;
-});
+$('#file').addEventListener('change', e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) pickFiles(files); });
+$('#rotOpt').checked = PQ.rot; $('#rotOpt').addEventListener('change', pqPrefs);
 $('#sampleBtn').onclick = () => { pick.src = paintSample(); refreshPick(); };
 function renderSetupWarn(){
   const has = S.game && S.code === L.puzzle, unfinished = has && !allPlaced(), lose = has && albumOn() && !tableSaved();
@@ -479,7 +474,7 @@ function renderSetupWarn(){
   if (albumOn()) $('#setupNote').textContent = 'ทุกคนที่เข้าห้องนั่งเล่นจะเห็นรูปนี้ ถ้าไม่มีใครกดบันทึกลงอัลบั้ม รูปจะถูกลบจากเซิร์ฟเวอร์เมื่อเปลี่ยนรูปใหม่';
 }
 function openSetup(){
-  renderSetupWarn();
+  renderSetupWarn(); pqHold(true); pqRender(); $('#pqAdd').hidden = !(S.game && S.code === L.puzzle && !allPlaced());
   $('#setupErr').textContent = ''; $('#setup').hidden = false;
   if (!pick.src){ pick.src = paintSample(); refreshPick(); } else drawPreview();
 }
@@ -493,17 +488,17 @@ function compress(src){
   return { canvas: c, url };
 }
 function thumbOf(canvas, size, q){ const t = document.createElement('canvas'), k = size / Math.max(canvas.width, canvas.height); t.width = Math.round(canvas.width * k); t.height = Math.round(canvas.height * k); t.getContext('2d').drawImage(canvas, 0, 0, t.width, t.height); return t.toDataURL('image/jpeg', q); }
+async function placePicture(src, cols, rows, edges, rotate){
+  const up = compress(src), { data: code, error } = await sb.rpc('create_room', { p_image: up.url, p_thumb: thumbOf(up.canvas, 240, .7), p_cols: cols, p_rows: rows, p_edges: edges,
+    p_rotate: rotate, p_name: 'ห้องนั่งเล่น', p_host: ME.name, p_pass: null });
+  if (error || !code) throw error || new Error('no code');
+  await putOnTable(code);
+}
 $('#startBtn').onclick = async () => {
-  audioInit(); $('#setupErr').textContent = '';
+  audioInit(); $('#setupErr').textContent = ''; pqPrefs();
   busy('กำลังวางรูปบนโต๊ะ…');
-  const up = compress(pick.src);
-  try {
-    const { data: code, error } = await sb.rpc('create_room', { p_image: up.url, p_thumb: thumbOf(up.canvas, 240, .7), p_cols: pick.cols, p_rows: pick.rows, p_edges: pick.E,
-      p_rotate: $('#rotOpt').checked, p_name: 'ห้องนั่งเล่น', p_host: ME.name, p_pass: null });
-    if (error || !code) throw error || new Error('no code');
-    await putOnTable(code);
-    busy(); $('#setup').hidden = true; openPuzzle();
-  } catch(e){ busy(); $('#setupErr').textContent = 'วางรูปไม่สำเร็จ ลองเช็กอินเทอร์เน็ตแล้วกดใหม่'; }
+  try { await placePicture(pick.src, pick.cols, pick.rows, pick.E, $('#rotOpt').checked); busy(); $('#setup').hidden = true; openPuzzle(); }
+  catch(e){ busy(); $('#setupErr').textContent = 'วางรูปไม่สำเร็จ ลองเช็กอินเทอร์เน็ตแล้วกดใหม่'; }
 };
 
 /* ---------- settings ---------- */
@@ -607,6 +602,7 @@ function connect(){
     .on('broadcast', { event: 'mode' }, mine(m => { L.mode = m.mode; Radio.render(); renderSettings(); }))
     .on('broadcast', { event: 'puzzle' }, mine(m => { if (m.code !== L.puzzle){ const open = !$('#game').hidden; setPuzzle(m.code, true, m.by).then(() => { if (open) openPuzzle(); }); } }))
     .on('broadcast', { event: 'lock' }, mine(() => refreshLobby())) // password changed: this request is refused, which shows the password box
+    .on('broadcast', { event: 'pq' }, mine(onPq))
     .on('broadcast', { event: 'album' }, mine(onAlbum))
     .on('broadcast', { event: 'weather' }, mine(m => applyWeather(m.w, m.by)))
     .on('broadcast', { event: 'emo' }, mine(onEmoji))

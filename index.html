@@ -174,6 +174,13 @@ button:focus-visible,.btn:focus-within{outline:3px solid var(--wood-hi);outline-
 #boardArea.zoomed{cursor:grab}
 #boardArea.panning{cursor:grabbing}
 
+/* finished on a phone held sideways: the board is too small to hold the card, so it covers the whole screen instead */
+@media (max-height:520px){
+  #done{position:fixed;inset:0;z-index:20}
+  .done-card{max-width:min(600px,92%);padding:12px 20px;gap:6px}
+  .done-card .big{font-size:24px}
+  .done-card .row{flex-wrap:wrap}
+}
 /* phone held sideways: the top bar becomes a column on the left so the board gets the height */
 @media (max-height:520px) and (orientation:landscape){
   :root{ --slot:52px; --tool:40px }

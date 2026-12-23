@@ -49,6 +49,7 @@ html = f'''<!doctype html>
 {r('word-chain.js')}
 {r('cafe.js')}
 {r('album.js')}
+{r('queue.js')}
 {r('lobby.js')}
 }})();
 </script>

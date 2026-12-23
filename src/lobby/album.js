@@ -8,7 +8,7 @@ const tableSaved = () => !!(S.room && S.room.saved_at);
 function renderSaveBtns(){
   const on = albumOn(), saved = tableSaved();
   $('#albumBtn').hidden = !on; $('#doneSave').hidden = !on;
-  $('#doneSave').disabled = saved; $('#doneSave').textContent = saved ? 'อยู่ในอัลบั้มแล้ว' : 'บันทึกลงอัลบั้ม';
+  pqDoneCard(); $('#doneSave').disabled = saved; $('#doneSave').textContent = saved ? 'อยู่ในอัลบั้มแล้ว' : 'บันทึกลงอัลบั้ม';
 }
 async function albumSave(){
   const code = S.code;

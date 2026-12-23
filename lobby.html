@@ -491,6 +491,24 @@ input[type=range]{width:100%;accent-color:var(--mint)}
 .btn:disabled{opacity:.55;cursor:default}
 #warnSave{justify-self:start;min-height:40px;font-size:14px}
 
+/* picture queue */
+.pq{display:grid;gap:8px;padding:12px;border-radius:14px;background:#f6ead8;min-width:0}
+.pq-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:15px}
+.pq-clear{min-height:36px;padding:0 10px;font-size:13px;font-weight:600;color:#9b3029;text-decoration:underline}
+.pq-list{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;overscroll-behavior:contain}
+.pq-item{position:relative;flex:none;width:64px;height:64px;border-radius:10px}
+.pq-item img{width:100%;height:100%;object-fit:cover;border-radius:10px;display:block}
+.pq-item i{position:absolute;right:3px;top:3px;width:20px;height:20px;border-radius:50%;background:rgba(40,20,10,.75);color:#fff;font:700 14px/20px var(--body);text-align:center}
+.done-card .pq-done{color:#b4532a;font-weight:600}
+
+/* finished on a phone held sideways: the board is too small to hold the card, so it covers the whole screen instead */
+@media (max-height:520px){
+  #done{position:fixed;inset:0;z-index:20}
+  .done-card{max-width:min(600px,92%);padding:12px 20px;gap:6px}
+  .done-card .big{font-size:24px}
+  .done-card .row{flex-wrap:wrap}
+}
+
 /* zoomed puzzle board (src/shared/zoom.js) */
 #frame{transform-origin:0 0}
 #boardArea.zoomed{overflow:hidden;border-radius:12px}
@@ -1084,10 +1102,13 @@ body.draw-open .ticker{bottom:calc(var(--chatH) + env(safe-area-inset-bottom,0px
           <div class="done-card">
             <div class="big">ต่อเสร็จแล้ว!</div>
             <p id="doneInfo"></p>
+            <p class="pq-done" id="pqDone" aria-live="polite" hidden></p>
             <div class="row" style="justify-content:center">
+              <button class="btn primary" id="pqNext" hidden></button>
               <button class="btn primary" id="doneSave" hidden>บันทึกลงอัลบั้ม</button>
               <button class="btn soft" id="againBtn">ต่อรูปใหม่</button>
               <button class="btn soft" id="viewBtn">ดูภาพเต็ม</button>
+              <button class="btn soft" id="pqStop" hidden>เดี๋ยวก่อน</button>
             </div>
           </div>
         </div>
@@ -1194,8 +1215,8 @@ body.draw-open .ticker{bottom:calc(var(--chatH) + env(safe-area-inset-bottom,0px
         <div class="row">
           <label class="btn primary" for="file">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>
-            เลือกรูปจากเครื่อง
-            <input type="file" id="file" accept="image/*" class="sr">
+            เลือกรูป (หลายรูปได้)
+            <input type="file" id="file" accept="image/*" multiple class="sr">
           </label>
           <button class="btn soft" id="sampleBtn">รูปตัวอย่าง</button>
         </div>
@@ -1204,11 +1225,18 @@ body.draw-open .ticker{bottom:calc(var(--chatH) + env(safe-area-inset-bottom,0px
         <label class="custom" for="customN">หรือกรอกเอง <input type="number" id="customN" inputmode="numeric" min="4" max="500" placeholder="เช่น 60"> ชิ้น</label>
         <div class="hint2" id="gridHint"></div>
         <label class="check"><input type="checkbox" id="rotOpt"><span>ระดับยาก: ชิ้นส่วนหมุนมา<small>แตะชิ้นเพื่อหมุนทีละ 90° ต้องหมุนให้ตรงก่อนถึงจะล็อก</small></span></label>
+        <div class="pq" id="pqBox" hidden>
+          <div class="pq-head"><b id="pqTitle"></b><button class="pq-clear" id="pqClear" type="button">ล้างคิว</button></div>
+          <div class="pq-list" id="pqList"></div>
+          <p class="note" id="pqInfo"></p>
+          <label class="check"><input type="checkbox" id="pqAuto"><span>ขึ้นรูปถัดไปเองหลังต่อเสร็จ 15 วินาที<small>ใครในห้องก็กดหยุดไว้ก่อนได้</small></span></label>
+        </div>
         <p class="err" id="setupErr" role="alert"></p>
         <div class="row">
           <button class="btn soft" id="setupCancel">ยกเลิก</button>
           <button class="btn primary" id="startBtn" style="flex:1">วางบนโต๊ะ</button>
         </div>
+        <button class="btn soft" id="pqAdd" type="button" hidden>ต่อคิวไว้ก่อน ไม่แทนรูปบนโต๊ะ</button>
         <p class="note" id="setupNote">รูปจะเก็บไว้บนเซิร์ฟเวอร์ของเกม ทุกคนที่เข้าห้องนั่งเล่นจะเห็นรูปนี้</p>
       </div>
     </div>
@@ -3308,7 +3336,7 @@ $('#tr').onclick = () => tray.scrollBy({ left: tray.clientWidth * .8, behavior: 
 tray.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)){ tray.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 function complete(silent){
   S.doneShown = true; if (!S.doneAt) S.doneAt = Date.now();
-  resetView(true); tickTime(); playDone();
+  resetView(true); tickTime(); playDone(); pqFinished(silent);
   $('#done').hidden = false; $('#full').classList.add('show');
   if (silent) return;
   sfxDone();
@@ -6811,7 +6839,7 @@ const tableSaved = () => !!(S.room && S.room.saved_at);
 function renderSaveBtns(){
   const on = albumOn(), saved = tableSaved();
   $('#albumBtn').hidden = !on; $('#doneSave').hidden = !on;
-  $('#doneSave').disabled = saved; $('#doneSave').textContent = saved ? 'อยู่ในอัลบั้มแล้ว' : 'บันทึกลงอัลบั้ม';
+  pqDoneCard(); $('#doneSave').disabled = saved; $('#doneSave').textContent = saved ? 'อยู่ในอัลบั้มแล้ว' : 'บันทึกลงอัลบั้ม';
 }
 async function albumSave(){
   const code = S.code;
@@ -6910,6 +6938,107 @@ document.addEventListener('keydown', e => {
   if (top){ $(top).hidden = true; return; }
   if (!$('#game').hidden && !Board.open) closePuzzle();
 });
+
+/* ---------- picture queue ----------
+   Pictures waiting for their turn stay on this device (IndexedDB) and are only sent to the server when they go on the table,
+   so nothing is uploaded early. When a puzzle is finished, the device with a queue puts the next one down after a countdown
+   that anyone in the room can stop. */
+const PQ = { items: [], auto: LS.get('jt-q-auto', true), n: LS.get('jt-q-n', 48), rot: LS.get('jt-q-rot', false), until: 0, code: null, other: null, busy: false, db: null };
+const PQ_MAX = 60, PQ_WAIT = 15000;
+const pqDb = () => PQ.db || (PQ.db = new Promise((res, rej) => {
+  const r = indexedDB.open('jt-queue', 1); r.onupgradeneeded = () => r.result.createObjectStore('pics', { keyPath: 'id' });
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+}));
+/* storage can be missing or full (private browsing): the queue then lives until the page is closed */
+async function pqStore(fn){ try { const db = await pqDb(); await new Promise((res, rej) => { const t = db.transaction('pics', 'readwrite'); fn(t.objectStore('pics')); t.oncomplete = res; t.onerror = t.onabort = () => rej(t.error); }); return true; } catch(e){ return false; } }
+(async () => {
+  try { const db = await pqDb(), rows = await new Promise((res, rej) => { const r = db.transaction('pics').objectStore('pics').getAll(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    PQ.items = rows.sort((a, b) => a.id - b.id).concat(PQ.items); pqRender(); } catch(e){}
+})();
+async function pqAdd(canvas){
+  if (PQ.items.length >= PQ_MAX) return false;
+  const m = Math.min(1, 1400 / Math.max(canvas.width, canvas.height)), c = document.createElement('canvas'); c.width = Math.round(canvas.width * m); c.height = Math.round(canvas.height * m); c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height);
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .86)); if (!blob) return false;
+  const last = PQ.items[PQ.items.length - 1], it = { id: Math.max(Date.now(), last ? last.id + 1 : 0), buf: await blob.arrayBuffer(), thumb: thumbOf(c, 160, .7) };
+  PQ.items.push(it); await pqStore(s => s.put(it)); return true;
+}
+function pqDrop(id){ PQ.items = PQ.items.filter(x => x.id !== id); pqStore(s => s.delete(id)); pqRender(); }
+function pqRender(){
+  const n = PQ.items.length, box = $('#pqList'); $('#pqBox').hidden = !n; $('#pqTitle').textContent = `คิวรูปถัดไป ${n} รูป`;
+  $('#pqInfo').textContent = `ทุกรูปใช้ประมาณ ${PQ.n} ชิ้น${PQ.rot ? ' ระดับยาก' : ''} · รูปในคิวอยู่ในเครื่องนี้เท่านั้น จะส่งขึ้นเซิร์ฟเวอร์เมื่อถึงตา`;
+  box.replaceChildren();
+  PQ.items.forEach((it, i) => {
+    const b = document.createElement('button'), im = document.createElement('img'), x = document.createElement('i'); b.type = 'button'; b.className = 'pq-item'; im.src = it.thumb; im.alt = ''; x.textContent = '×';
+    b.setAttribute('aria-label', `เอารูปที่ ${i + 1} ออกจากคิว`); b.append(im, x); b.onclick = () => pqDrop(it.id); box.appendChild(b);
+  });
+  $('#pqAuto').checked = PQ.auto; pqDoneCard();
+}
+/* files picked in the "new picture" sheet: the first is shown there, the rest line up */
+const openPicture = file => new Promise(res => { const url = URL.createObjectURL(file), img = new Image(); const end = v => { URL.revokeObjectURL(url); res(v); }; img.onload = () => end(toSrc(img)); img.onerror = () => end(null); img.src = url; });
+async function pickFiles(files){
+  $('#setupErr').textContent = ''; let first = null, added = 0, bad = 0, full = 0;
+  if (files.length > 1) busy('กำลังเตรียมรูป…');
+  try {
+    let i = 0; for (const f of files){ i++; if (files.length > 1) busy(`กำลังเตรียมรูป ${i} / ${files.length}`); // one at a time: many full-size photos at once is too much for an iPad
+      if (first && PQ.items.length >= PQ_MAX){ full++; continue; }
+      const c = await openPicture(f); if (!c){ bad++; continue; }
+      if (!first){ first = c; pick.src = c; refreshPick(); } else if (await pqAdd(c)) added++; else full++;
+    }
+  } finally { busy(); }
+  pqRender();
+  if (bad) $('#setupErr').textContent = files.length === 1 ? 'เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่น' : `เปิดไม่ได้ ${bad} รูป`;
+  if (added) toast(`เพิ่ม ${added} รูปเข้าคิวแล้ว` + (full ? ` (คิวเต็ม ${PQ_MAX} รูป)` : ''));
+}
+$('#pqAdd').onclick = async () => {
+  if (!pick.src) return; $('#pqAdd').disabled = true;
+  const ok = await pqAdd(pick.src); $('#pqAdd').disabled = false; pqRender();
+  if (ok) $('#setup').hidden = true; toast(ok ? `ต่อคิวแล้ว ตอนนี้มี ${PQ.items.length} รูป` : `คิวเต็ม ${PQ_MAX} รูปแล้ว`);
+};
+$('#pqClear').onclick = () => { if (!confirm(`เอารูปทั้ง ${PQ.items.length} รูปออกจากคิว? รูปในเครื่องของคุณไม่หาย`)) return; PQ.items = []; pqStore(s => s.clear()); pqRender(); };
+$('#pqAuto').onchange = e => { PQ.auto = e.target.checked; LS.set('jt-q-auto', PQ.auto); };
+function pqPrefs(){ PQ.n = pick.count; PQ.rot = $('#rotOpt').checked; LS.set('jt-q-n', PQ.n); LS.set('jt-q-rot', PQ.rot); if (PQ.items.length) pqRender(); }
+
+/* ---------- after a puzzle is finished ---------- */
+const pqSend = (event, payload) => { if (S.chan) S.chan.send({ type: 'broadcast', event, payload: { k: ME.id, name: ME.name, code: S.code, ...payload } }).catch(() => {}); };
+function pqFinished(silent){ // called by complete()
+  PQ.until = 0; PQ.other = null; PQ.code = S.code;
+  if (!silent && PQ.items.length && PQ.auto && !document.hidden){ PQ.until = Date.now() + PQ_WAIT; pqSend('pq', { in: PQ_WAIT }); }
+  pqDoneCard();
+}
+function onPq(m){
+  if (!m || m.k === ME.id || m.code !== S.code) return;
+  if (m.stop){ PQ.until = 0; PQ.other = null; pqDoneCard(); return; }
+  if (PQ.until && ME.id < m.k){ pqSend('pq', { in: PQ.until - Date.now() }); return; } // two queues: one goes first, the other keeps its pictures
+  PQ.until = 0; PQ.other = { name: m.name || 'เพื่อน', until: Date.now() + clamp(+m.in || 0, 0, 60000) }; pqDoneCard();
+}
+function pqHold(tell){ if (!PQ.until && !PQ.other) return; PQ.until = 0; PQ.other = null; if (tell) pqSend('pq', { stop: true }); pqDoneCard(); }
+function pqDoneCard(){
+  const n = PQ.items.length, left = t => Math.max(0, Math.ceil((t - Date.now()) / 1000)), next = $('#pqNext'), info = $('#pqDone');
+  next.hidden = !n || !!PQ.other; next.textContent = `รูปถัดไป · เหลือ ${n}`;
+  const lose = albumOn() && !tableSaved() ? ' ถ้าไม่บันทึก รูปนี้จะถูกลบ' : '';
+  info.textContent = PQ.until ? `ขึ้นรูปถัดไปใน ${left(PQ.until)} วิ${lose}` : PQ.other ? `${PQ.other.name}จะขึ้นรูปถัดไปใน ${left(PQ.other.until)} วิ${lose}` : '';
+  info.hidden = !info.textContent; $('#pqStop').hidden = info.hidden;
+}
+async function pqGo(){
+  const it = PQ.items[0]; if (!it || PQ.busy) return; PQ.busy = true; PQ.until = 0;
+  const shown = !$('#game').hidden; if (shown) busy('กำลังวางรูปถัดไป…');
+  try {
+    const url = URL.createObjectURL(new Blob([it.buf], { type: 'image/jpeg' })); let c; try { c = await loadCanvas(url); } finally { URL.revokeObjectURL(url); }
+    const [cols, rows] = gridFor(PQ.n, c.width / c.height);
+    await placePicture(c, cols, rows, makeEdges(cols, rows), PQ.rot);
+    pqDrop(it.id); if (shown) openPuzzle();
+  } catch(e){ toast('วางรูปถัดไปไม่สำเร็จ รูปยังอยู่ในคิว'); }
+  PQ.busy = false; busy(); pqDoneCard();
+}
+$('#pqNext').onclick = pqGo;
+$('#pqStop').onclick = () => pqHold(true);
+setInterval(() => {
+  if (!PQ.until && !PQ.other) return;
+  if (PQ.code !== S.code || !S.doneShown){ PQ.until = 0; PQ.other = null; }
+  else if (PQ.until && Date.now() >= PQ.until){ if (document.hidden) pqHold(true); else pqGo(); return; }
+  else if (PQ.other && Date.now() > PQ.other.until + 8000) PQ.other = null; // they left before it happened
+  pqDoneCard();
+}, 500);
 
 /* ---------- chat ---------- */
 const Chat = { list: [] };
@@ -7327,17 +7456,17 @@ function openPuzzle(){
 function closePuzzle(){ if (drag) cancelDrag(false); pend = null; $('#game').hidden = true; document.body.classList.remove('puzzle-open'); }
 $('#backBtn').onclick = closePuzzle;
 $('#againBtn').onclick = () => openSetup();
-$('#viewBtn').onclick = () => { $('#done').hidden = true; };
+$('#viewBtn').onclick = () => { pqHold(true); $('#done').hidden = true; };
 $('#newPuzzleBtn').onclick = () => openSetup();
 
 /* new puzzle sheet */
-const pick = { src: null, count: 48, cols: 0, rows: 0, E: null };
+const pick = { src: null, count: PQ.n, cols: 0, rows: 0, E: null };
 const prev = $('#prev');
 function refreshPick(){
   const ar = pick.src.width / pick.src.height;
   [pick.cols, pick.rows] = gridFor(pick.count, ar);
   pick.E = makeEdges(pick.cols, pick.rows);
-  renderChips(); drawPreview();
+  renderChips(); drawPreview(); pqPrefs();
   const n = pick.cols * pick.rows;
   $('#gridHint').textContent = `รูปนี้จะได้ ${pick.cols} × ${pick.rows} = ${n} ชิ้น` + (n !== pick.count ? ` (ปรับจาก ${pick.count} ให้ชิ้นออกมาเป็นสี่เหลี่ยมพอดีรูป)` : '');
   $('#startBtn').textContent = `วางบนโต๊ะ · ${n} ชิ้น`;
@@ -7375,13 +7504,8 @@ function drawPreview(){
   g.lineJoin = 'round'; g.strokeStyle = 'rgba(40,20,10,.35)'; g.lineWidth = 3; strokeAll();
   g.strokeStyle = 'rgba(255,255,255,.92)'; g.lineWidth = 1.3; strokeAll();
 }
-$('#file').addEventListener('change', e => {
-  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
-  const url = URL.createObjectURL(file), img = new Image();
-  img.onload = () => { pick.src = toSrc(img); URL.revokeObjectURL(url); refreshPick(); };
-  img.onerror = () => { URL.revokeObjectURL(url); $('#setupErr').textContent = 'เปิดรูปนี้ไม่ได้ ลองเลือกรูปอื่น'; };
-  img.src = url;
-});
+$('#file').addEventListener('change', e => { const files = [...e.target.files]; e.target.value = ''; if (files.length) pickFiles(files); });
+$('#rotOpt').checked = PQ.rot; $('#rotOpt').addEventListener('change', pqPrefs);
 $('#sampleBtn').onclick = () => { pick.src = paintSample(); refreshPick(); };
 function renderSetupWarn(){
   const has = S.game && S.code === L.puzzle, unfinished = has && !allPlaced(), lose = has && albumOn() && !tableSaved();
@@ -7392,7 +7516,7 @@ function renderSetupWarn(){
   if (albumOn()) $('#setupNote').textContent = 'ทุกคนที่เข้าห้องนั่งเล่นจะเห็นรูปนี้ ถ้าไม่มีใครกดบันทึกลงอัลบั้ม รูปจะถูกลบจากเซิร์ฟเวอร์เมื่อเปลี่ยนรูปใหม่';
 }
 function openSetup(){
-  renderSetupWarn();
+  renderSetupWarn(); pqHold(true); pqRender(); $('#pqAdd').hidden = !(S.game && S.code === L.puzzle && !allPlaced());
   $('#setupErr').textContent = ''; $('#setup').hidden = false;
   if (!pick.src){ pick.src = paintSample(); refreshPick(); } else drawPreview();
 }
@@ -7406,17 +7530,17 @@ function compress(src){
   return { canvas: c, url };
 }
 function thumbOf(canvas, size, q){ const t = document.createElement('canvas'), k = size / Math.max(canvas.width, canvas.height); t.width = Math.round(canvas.width * k); t.height = Math.round(canvas.height * k); t.getContext('2d').drawImage(canvas, 0, 0, t.width, t.height); return t.toDataURL('image/jpeg', q); }
+async function placePicture(src, cols, rows, edges, rotate){
+  const up = compress(src), { data: code, error } = await sb.rpc('create_room', { p_image: up.url, p_thumb: thumbOf(up.canvas, 240, .7), p_cols: cols, p_rows: rows, p_edges: edges,
+    p_rotate: rotate, p_name: 'ห้องนั่งเล่น', p_host: ME.name, p_pass: null });
+  if (error || !code) throw error || new Error('no code');
+  await putOnTable(code);
+}
 $('#startBtn').onclick = async () => {
-  audioInit(); $('#setupErr').textContent = '';
+  audioInit(); $('#setupErr').textContent = ''; pqPrefs();
   busy('กำลังวางรูปบนโต๊ะ…');
-  const up = compress(pick.src);
-  try {
-    const { data: code, error } = await sb.rpc('create_room', { p_image: up.url, p_thumb: thumbOf(up.canvas, 240, .7), p_cols: pick.cols, p_rows: pick.rows, p_edges: pick.E,
-      p_rotate: $('#rotOpt').checked, p_name: 'ห้องนั่งเล่น', p_host: ME.name, p_pass: null });
-    if (error || !code) throw error || new Error('no code');
-    await putOnTable(code);
-    busy(); $('#setup').hidden = true; openPuzzle();
-  } catch(e){ busy(); $('#setupErr').textContent = 'วางรูปไม่สำเร็จ ลองเช็กอินเทอร์เน็ตแล้วกดใหม่'; }
+  try { await placePicture(pick.src, pick.cols, pick.rows, pick.E, $('#rotOpt').checked); busy(); $('#setup').hidden = true; openPuzzle(); }
+  catch(e){ busy(); $('#setupErr').textContent = 'วางรูปไม่สำเร็จ ลองเช็กอินเทอร์เน็ตแล้วกดใหม่'; }
 };
 
 /* ---------- settings ---------- */
@@ -7520,6 +7644,7 @@ function connect(){
     .on('broadcast', { event: 'mode' }, mine(m => { L.mode = m.mode; Radio.render(); renderSettings(); }))
     .on('broadcast', { event: 'puzzle' }, mine(m => { if (m.code !== L.puzzle){ const open = !$('#game').hidden; setPuzzle(m.code, true, m.by).then(() => { if (open) openPuzzle(); }); } }))
     .on('broadcast', { event: 'lock' }, mine(() => refreshLobby())) // password changed: this request is refused, which shows the password box
+    .on('broadcast', { event: 'pq' }, mine(onPq))
     .on('broadcast', { event: 'album' }, mine(onAlbum))
     .on('broadcast', { event: 'weather' }, mine(m => applyWeather(m.w, m.by)))
     .on('broadcast', { event: 'emo' }, mine(onEmoji))
