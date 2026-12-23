@@ -93,8 +93,16 @@ RPC: `create_room`, `open_room`, `list_rooms`, `move_piece` (ชิ้นที�
 `get_lobby` (คืนเวลาเซิร์ฟเวอร์ด้วยเพื่อ sync วิทยุ), `set_radio`, `set_radio_mode`, `claim_owner`, `check_owner`, `set_puzzle`, `send_message`, `set_weather`,
 `board_add(p_items jsonb[])` (upsert), `board_del(p_ids)`, `board_clear()`
 
+### รหัสเข้าห้อง (`supabase/room_password.sql`, 23 ธ.ค. 2026)
+- เจ้าของบ้าน (PIN) ตั้งในหน้าตั้งค่า; ใส่รหัส -> `room_enter` คืนกุญแจสุ่มเก็บใน localStorage `jt-room-key` ส่งเป็น header `x-room-key` ทุกคำขอ (`roomFetch` ใน head.js)
+- ฐานข้อมูลตรวจที่ `room_gate()` (pgrst.db_pre_request) ก่อนทุก REST/RPC ยกเว้น `room_status` `room_enter`; **RPC ใหม่ถูกคุมอัตโนมัติ** แต่**ตารางใหม่ที่เปิดให้ anon อ่านตรง ๆ** ต้องใช้ policy `using ((select room_key_ok()))` เสมอ และอย่าเพิ่มตารางเข้า publication `supabase_realtime`
+- ชื่อ channel มาจาก `RoomKey.topic` (สุ่มเมื่อมีรหัส, `lobby:main` เมื่อไม่มี) ห้ามเขียนชื่อช่องตายตัว
+- เปลี่ยนรหัส = ลบกุญแจทุกเครื่อง + เปลี่ยนชื่อช่อง; หน้าเว็บเจอ 401 `PT401` แล้วโหลดหน้าใหม่ไปหน้าใส่รหัส (`roomShut`)
+- เดารหัสได้ 8 ครั้ง/เครื่อง และ 60 ครั้งรวม ต่อ 10 นาที; ลืมรหัส/ล็อกตัวเอง: `supabase/room_password_rescue.sql`
+- `multi.html` (หน้าทดสอบเก่า) ไม่รู้จักกุญแจ จะใช้ไม่ได้เมื่อห้องมีรหัส
+
 ### Realtime (สำคัญ: เคยพังเพราะเรื่องนี้)
-- ใช้ channel เดียว `lobby:main` เป็น broadcast ล้วน: `pos` `chat` `typing` `pet` `table` `table?` `radio` `mode` `puzzle` `drag` `release` `weather` `emo` `bd`
+- ใช้ channel เดียว (`RoomKey.topic`) เป็น broadcast ล้วน: `pos` `chat` `typing` `pet` `table` `table?` `radio` `mode` `puzzle` `drag` `release` `weather` `emo` `bd`
 - `bd` = กระดาน: op `ink` (จุดของเส้นที่กำลังวาด ส่งทุก 100ms) `add` `del` `clear` `reload` (ของเยอะเกิน broadcast ให้โหลดจากฐานข้อมูลใหม่)
 - **ไม่ใช้ postgres_changes** และ **track presence ครั้งเดียวตอนเข้าห้อง** เท่านั้น
   เคยเรียก `track()` ทุกครั้งที่หยิบชิ้น -> โดน `ClientPresenceRateLimitReached` -> ค้าง "กำลังเชื่อมต่อ…"

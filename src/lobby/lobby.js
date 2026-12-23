@@ -513,7 +513,9 @@ function renderSettings(){
   $('#ownerInfo').textContent = L.isOwner ? 'คุณคือเจ้าของบ้าน ตั้งได้ว่าใครเปลี่ยนวิทยุได้' : L.hasOwner ? 'ถ้าคุณเป็นเจ้าของบ้าน ใส่ PIN เพื่อยืนยัน' : 'ยังไม่มีเจ้าของบ้าน ตั้ง PIN เพื่อเป็นเจ้าของบ้าน (เก็บ PIN ไว้ ใช้ยืนยันบนเครื่องอื่น)';
   $('#ownerRow').hidden = L.isOwner;
   $('#ownerBtn').textContent = L.hasOwner ? 'ยืนยัน' : 'ตั้งเป็นเจ้าของบ้าน';
-  $('#modeRow').hidden = !L.isOwner;
+  $('#modeRow').hidden = !L.isOwner; $('#lockRow').hidden = !L.isOwner; $('#lockOff').hidden = !RoomKey.locked;
+  $('#lockSet').textContent = RoomKey.locked ? 'เปลี่ยนรหัส' : 'ตั้งรหัส';
+  $('#lockInfo').textContent = RoomKey.locked ? 'ห้องนี้มีรหัสแล้ว ถ้าเปลี่ยน เครื่องอื่นทุกเครื่องต้องใส่รหัสใหม่' : 'ตอนนี้ใครมีลิงก์ก็เข้าห้อง อ่านแชท และดูอัลบั้มได้ ตั้งรหัสแล้วบอกเพื่อนเองนะ';
   $('#modeAll').setAttribute('aria-pressed', L.mode === 'all'); $('#modeOwner').setAttribute('aria-pressed', L.mode === 'owner');
 }
 $('#settingsBtn').onclick = () => { $('#stErr').textContent = ''; renderSettings(); $('#settings').hidden = false; };
@@ -531,6 +533,21 @@ $('#ownerBtn').onclick = async () => {
     renderSettings(); Radio.render(); toast('ยืนยันเจ้าของบ้านแล้ว');
   } catch(e){ $('#stErr').textContent = 'เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง'; }
 };
+async function setLock(pass){
+  $('#stErr').textContent = ''; $('#lockSet').disabled = $('#lockOff').disabled = true;
+  const old = S.chan; RoomKey.changing = true; // requests already on their way may be refused
+  try {
+    const { data, error } = await sb.rpc('room_set_password', { p_pin: L.pin, p_pass: pass });
+    if (error){ $('#stErr').textContent = error.code === 'PGRST202' ? 'ระบบรหัสห้องยังไม่ได้ติดตั้งในฐานข้อมูล' : 'ตั้งรหัสไม่สำเร็จ ลองใหม่อีกครั้ง'; return; }
+    if (!data.ok){ $('#stErr').textContent = data.wait ? 'ลองหลายครั้งเกินไป รอ 10 นาทีแล้วลองใหม่' : data.why === 'pin' ? 'PIN เจ้าของบ้านไม่ถูกต้อง ยืนยันใหม่ก่อน' : 'รหัสต้องยาว 6–40 ตัว'; return; }
+    keepRoomKey(data.key); RoomKey.locked = !!data.locked; RoomKey.topic = data.topic; $('#lockPass').value = '';
+    if (old) try { await old.send({ type: 'broadcast', event: 'lock', payload: {} }); } catch(e){}
+    connect(); renderSettings(); toast(data.locked ? 'ตั้งรหัสห้องแล้ว บอกรหัสใหม่กับเพื่อนได้เลย' : 'ยกเลิกรหัสห้องแล้ว');
+  } catch(e){ $('#stErr').textContent = 'เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง'; }
+  finally { RoomKey.changing = false; $('#lockSet').disabled = $('#lockOff').disabled = false; }
+}
+$('#lockSet').onclick = () => { const v = $('#lockPass').value.trim(); if (v.length < 6){ $('#stErr').textContent = 'รหัสต้องมีอย่างน้อย 6 ตัว'; return; } setLock(v); };
+$('#lockOff').onclick = () => { if (confirm('ยกเลิกรหัสห้อง? ใครมีลิงก์จะเข้าห้องและดูแชทกับอัลบั้มได้')) setLock(''); };
 async function setMode(m){
   try { const { data } = await sb.rpc('set_radio_mode', { p_mode: m, p_pin: L.pin }); if (data !== true) throw 0;
     L.mode = m; renderSettings(); Radio.render(); if (S.chan) S.chan.send({ type: 'broadcast', event: 'mode', payload: { mode: m } }).catch(() => {}); }
@@ -580,7 +597,7 @@ $('#dkRadio').onclick = () => { audioInit(); strollTo('radio'); Radio.openPanel(
 let joinTimer = 0, retry = 0;
 function connect(){
   disconnect();
-  const ch = sb.channel('lobby:main', { config: { presence: { key: ME.id }, broadcast: { self: false } } });
+  const ch = sb.channel(RoomKey.topic, { config: { presence: { key: ME.id }, broadcast: { self: false } } });
   S.chan = ch;
   const mine = fn => p => { if (S.chan === ch) fn(p.payload); };
   ch.on('broadcast', { event: 'pos' }, mine(onPos))
@@ -589,6 +606,7 @@ function connect(){
     .on('broadcast', { event: 'radio_live_anchor' }, mine(anchor => Radio.onLiveAnchor(anchor)))
     .on('broadcast', { event: 'mode' }, mine(m => { L.mode = m.mode; Radio.render(); renderSettings(); }))
     .on('broadcast', { event: 'puzzle' }, mine(m => { if (m.code !== L.puzzle){ const open = !$('#game').hidden; setPuzzle(m.code, true, m.by).then(() => { if (open) openPuzzle(); }); } }))
+    .on('broadcast', { event: 'lock' }, mine(() => refreshLobby())) // password changed: this request is refused, which shows the password box
     .on('broadcast', { event: 'album' }, mine(onAlbum))
     .on('broadcast', { event: 'weather' }, mine(m => applyWeather(m.w, m.by)))
     .on('broadcast', { event: 'emo' }, mine(onEmoji))

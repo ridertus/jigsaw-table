@@ -175,6 +175,10 @@
           <input class="text" id="nick" maxlength="16" placeholder="เช่น มิ้นท์" autocomplete="nickname">
         </label>
         <div class="field"><span class="lbl">เลือกตัวละคร</span><div class="charpick" id="charPick"></div></div>
+        <label class="field" id="roomPassField" for="roomPass" hidden><span class="lbl">รหัสห้อง</span>
+          <input class="text" id="roomPass" type="password" maxlength="40" placeholder="ถามรหัสจากเจ้าของบ้าน" autocomplete="current-password" autocapitalize="off">
+          <small class="note">ใส่ครั้งเดียว เครื่องนี้จะจำไว้ให้</small>
+        </label>
       </div>
     </div>
     <p class="err" id="enterErr" role="alert"></p>
@@ -302,6 +306,15 @@
         <button class="chip" id="modeAll" aria-pressed="true"><b>ทุกคน</b></button>
         <button class="chip" id="modeOwner" aria-pressed="false"><b>เจ้าของบ้าน</b></button>
       </div>
+    </div>
+    <div class="field" id="lockRow" hidden>
+      <span class="lbl">รหัสเข้าห้อง</span>
+      <p class="note" id="lockInfo"></p>
+      <div class="join">
+        <input class="text" id="lockPass" type="text" maxlength="40" placeholder="อย่างน้อย 6 ตัว" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="รหัสเข้าห้องใหม่">
+        <button class="btn primary" id="lockSet" type="button">ตั้งรหัส</button>
+      </div>
+      <button class="btn soft" id="lockOff" type="button" hidden>ยกเลิกรหัส ให้ใครมีลิงก์ก็เข้าได้</button>
     </div>
     <p class="err" id="stErr" role="alert"></p>
   </div>

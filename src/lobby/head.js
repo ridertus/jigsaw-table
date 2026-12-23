@@ -1,7 +1,20 @@
 /* ---------- online basics ---------- */
 const SB_URL = 'https://slbgazdgvhjqhwwjifus.supabase.co';
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNsYmdhemRndmhqcWh3d2ppZnVzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI4NzE1MjYsImV4cCI6MjEwODQ0NzUyNn0.dNpq38nOC6cYS1mgpo9tBbgWaD8riTo0CqXUMHehSGM';
-const sb = (window.supabase && window.supabase.createClient) ? window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: false, autoRefreshToken: false }, realtime: { params: { eventsPerSecond: 20 } } }) : null;
+/* ---------- the room's password ----------
+   The database checks it (supabase/room_password.sql). A device types it once and gets a key, which goes along with every
+   request; the realtime channel has a random name that only devices with a key are told. */
+const RoomKey = { key: null, topic: 'lobby:main', locked: false, ok: true, out: false, changing: false };
+try { RoomKey.key = localStorage.getItem('jt-room-key'); } catch(e){}
+function keepRoomKey(k){ RoomKey.key = k || null; try { k ? localStorage.setItem('jt-room-key', k) : localStorage.removeItem('jt-room-key'); } catch(e){} }
+async function roomFetch(url, opt){
+  const rest = String(url && url.url || url).includes('/rest/v1/');
+  if (rest && RoomKey.key){ opt = { ...opt, headers: new Headers(opt && opt.headers) }; opt.headers.set('x-room-key', RoomKey.key); }
+  const sent = RoomKey.key, res = await fetch(url, opt);
+  if (rest && res.status === 401 && sent === RoomKey.key){ const j = await res.clone().json().catch(() => null); if (j && j.code === 'PT401') roomShut(); }
+  return res;
+}
+const sb = (window.supabase && window.supabase.createClient) ? window.supabase.createClient(SB_URL, SB_KEY, { global: { fetch: roomFetch }, auth: { persistSession: false, autoRefreshToken: false }, realtime: { params: { eventsPerSecond: 20 } } }) : null;
 
 const LS = {
   get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch(e){ return d; } },
@@ -71,14 +84,54 @@ function buildEnter(){
 }
 setInterval(() => { if (!$('#enter').hidden) drawAvPrev(); }, 150);
 
+/* ask the server whether the room is locked and whether this device may come in. true = come in */
+async function roomStatus(){
+  const { data, error } = await sb.rpc('room_status');
+  if (error){ if (error.code === 'PGRST202') return true; throw error; } // PGRST202: room_password.sql isn't installed, so there is no password
+  RoomKey.locked = !!data.locked; RoomKey.ok = !!data.ok; if (data.topic) RoomKey.topic = data.topic;
+  if (!data.ok) keepRoomKey(null);
+  $('#roomPassField').hidden = RoomKey.ok;
+  return RoomKey.ok;
+}
+async function roomUnlock(pass){
+  const { data, error } = await sb.rpc('room_enter', { p_pass: pass.trim() });
+  if (error) throw error;
+  if (!data.ok) return data.wait ? 'ใส่รหัสผิดหลายครั้งเกินไป รอ 10 นาทีแล้วลองใหม่' : 'รหัสห้องไม่ถูกต้อง';
+  if (data.key) keepRoomKey(data.key);
+  RoomKey.topic = data.topic; RoomKey.ok = true; $('#roomPass').value = ''; $('#roomPassField').hidden = true;
+  return '';
+}
+/* the password was changed while we were inside: start over at the door, so nothing from the room stays on screen */
+function roomShut(){
+  if (RoomKey.out || RoomKey.changing || !Room.me) return; RoomKey.out = true; keepRoomKey(null);
+  try { sessionStorage.setItem('jt-shut', '1'); } catch(e){}
+  location.reload();
+}
+try { if (sessionStorage.getItem('jt-shut')){ sessionStorage.removeItem('jt-shut'); $('#enterErr').textContent = 'รหัสห้องถูกเปลี่ยน ใส่รหัสใหม่เพื่อกลับเข้าห้อง'; } } catch(e){}
+if (sb) roomStatus().catch(() => {});
+
 $('#nick').value = ME.name || '';
 $('#nick').addEventListener('input', () => { $('#enterErr').textContent = ''; });
 $('#nick').addEventListener('keydown', e => { if (e.key === 'Enter') $('#enterBtn').click(); });
-$('#enterBtn').onclick = () => {
-  audioInit();
+$('#roomPass').addEventListener('keydown', e => { if (e.key === 'Enter') $('#enterBtn').click(); });
+$('#roomPass').addEventListener('input', () => { $('#enterErr').textContent = ''; });
+let entering = false;
+$('#enterBtn').onclick = async () => {
+  audioInit(); if (entering) return;
   const n = $('#nick').value.trim();
   if (!n){ $('#enterErr').textContent = 'ใส่ชื่อเล่นก่อน เพื่อนจะได้รู้ว่าใครเป็นใคร'; $('#nick').focus(); return; }
   if (!sb){ $('#enterErr').textContent = 'โหลดระบบออนไลน์ไม่สำเร็จ ลองรีเฟรชหน้าอีกครั้ง'; return; }
+  if (!Room.me){
+    entering = true; $('#enterBtn').disabled = true; $('#enterErr').textContent = '';
+    let err = '';
+    try {
+      if ($('#roomPassField').hidden) { if (!(await roomStatus())) err = 'ห้องนี้มีรหัส ใส่รหัสห้องก่อนเข้า'; }
+      else if (!$('#roomPass').value) err = 'ใส่รหัสห้องก่อนเข้า';
+      else err = await roomUnlock($('#roomPass').value);
+    } catch(e){ err = 'เชื่อมต่อไม่ได้ ลองเช็กอินเทอร์เน็ตแล้วกดใหม่'; }
+    entering = false; $('#enterBtn').disabled = false;
+    if (err){ $('#enterErr').textContent = err; if (!$('#roomPassField').hidden) $('#roomPass').focus(); return; }
+  }
   const first = !Room.me;
   ME.name = n.slice(0, 16); saveMe();
   $('#enter').hidden = true;
