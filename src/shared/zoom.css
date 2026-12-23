@@ -1,0 +1,5 @@
+/* zoomed puzzle board (src/shared/zoom.js) */
+#frame{transform-origin:0 0}
+#boardArea.zoomed{overflow:hidden;border-radius:12px}
+#boardArea.zoomed{cursor:grab}
+#boardArea.panning{cursor:grabbing}

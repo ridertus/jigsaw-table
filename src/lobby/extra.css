@@ -46,7 +46,7 @@ input{font:inherit}
 #remote{position:absolute;inset:0;pointer-events:none;z-index:2}
 .piece.remote{position:absolute;filter:drop-shadow(0 10px 8px rgba(0,0,0,.4));transition:left .09s linear,top .09s linear,transform .15s}
 .piece.loose{transition:left .2s ease-out,top .2s ease-out,transform .15s ease-out}
-.tag{position:absolute;transform:translate(-50%,-100%);padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;white-space:nowrap;pointer-events:none;box-shadow:0 2px 4px rgba(0,0,0,.3);transition:left .09s linear,top .09s linear}
+.tag{position:absolute;transform:translate(-50%,-100%) scale(var(--iz,1));transform-origin:50% 100%;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;white-space:nowrap;pointer-events:none;box-shadow:0 2px 4px rgba(0,0,0,.3);transition:left .09s linear,top .09s linear}
 .slot.held{opacity:.35}
 
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 120px);transform:translateX(-50%);z-index:90;background:rgba(30,30,30,.85);color:#fff;padding:8px 16px;border-radius:999px;font-size:14px;pointer-events:none;max-width:calc(100% - 32px);text-align:center}

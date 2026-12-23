@@ -37,8 +37,7 @@ $('#tr').onclick = () => tray.scrollBy({ left: tray.clientWidth * .8, behavior: 
 tray.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)){ tray.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 function complete(silent){
   S.doneShown = true; if (!S.doneAt) S.doneAt = Date.now();
-  tickTime();
-  $('#doneInfo').textContent = `${S.pieces.length} ชิ้น · ใช้เวลา ${fmtT(Math.max(0, Math.round((S.doneAt - S.created) / 1000)))}` + (S.rotate ? ' · ระดับยาก' : '');
+  resetView(true); tickTime(); playDone();
   $('#done').hidden = false; $('#full').classList.add('show');
   if (silent) return;
   sfxDone();
@@ -53,7 +52,7 @@ function complete(silent){
   }
 }
 
-function tickTime(){ if (!S.game) return; const end = S.doneAt || Date.now(); $('#time').textContent = fmtT(Math.max(0, Math.floor((end - S.created) / 1000))); }
+function tickTime(){ if (!S.game) return; $('#time').textContent = fmtT(Math.floor(playSeconds())); }
 setInterval(tickTime, 1000);
 
 let rt = 0;

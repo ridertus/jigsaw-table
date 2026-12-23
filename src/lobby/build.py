@@ -20,6 +20,7 @@ html = f'''<!doctype html>
 {r('base.css')}
 {r('extra.css')}
 {r('lobby.css')}
+{r('../shared/zoom.css')}
 {r('board.css')}
 {r('draw-guess.css')}
 {r('word-chain.css')}
@@ -38,7 +39,9 @@ html = f'''<!doctype html>
 {r('icons.js')}
 {r('pets.js')}
 {r('table-games.js')}
+{r('../shared/zoom.js')}
 {r('puzzle.js')}
+{r('playtime.js')}
 {r('hud.js')}
 {r('ambient.js')}
 {r('board.js')}

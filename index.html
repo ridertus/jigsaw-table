@@ -133,7 +133,7 @@ button:focus-visible,.btn:focus-within{outline:3px solid var(--wood-hi);outline-
 #dragLayer{position:fixed;inset:0;pointer-events:none;z-index:60}
 
 #tools{display:flex;flex-direction:column;justify-content:center;gap:12px;padding-right:env(safe-area-inset-right,0px)}
-.tool{width:var(--tool);height:var(--tool);border-radius:50%;background:#fff;color:var(--mint);display:grid;place-items:center;
+.tool{flex:none;width:var(--tool);height:var(--tool);border-radius:50%;background:#fff;color:var(--mint);display:grid;place-items:center;
   box-shadow:0 4px 0 #bfe3dd,0 8px 14px rgba(0,0,0,.25);transition:transform .08s,background .15s}
 .tool:active{transform:translateY(2px)}
 .tool svg{width:55%;height:55%}
@@ -153,6 +153,7 @@ button:focus-visible,.btn:focus-within{outline:3px solid var(--wood-hi);outline-
 .slot{flex:none;width:var(--slot);height:var(--slot);display:grid;place-items:center;touch-action:pan-x;cursor:grab;border-radius:10px}
 .slot:hover{background:rgba(255,255,255,.08)}
 .slot.gone{display:none}
+.slot.gone{display:none}
 .slot.back{animation:pop .35s ease-out}
 @keyframes pop{0%{transform:scale(.6)}70%{transform:scale(1.08)}100%{transform:none}}
 .tray-empty{position:relative;margin:auto;color:rgba(255,255,255,.75);font-size:14px}
@@ -167,6 +168,24 @@ button:focus-visible,.btn:focus-within{outline:3px solid var(--wood-hi);outline-
 .conf{position:absolute;top:-10px;width:9px;height:14px;border-radius:2px;z-index:3;pointer-events:none;animation:fall linear forwards}
 @keyframes fall{to{transform:translateY(var(--d)) rotate(var(--r));opacity:.2}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* zoomed puzzle board (src/shared/zoom.js) */
+#frame{transform-origin:0 0}
+#boardArea.zoomed{overflow:hidden;border-radius:12px}
+#boardArea.zoomed{cursor:grab}
+#boardArea.panning{cursor:grabbing}
+
+/* phone held sideways: the top bar becomes a column on the left so the board gets the height */
+@media (max-height:520px) and (orientation:landscape){
+  :root{ --slot:52px; --tool:40px }
+  #game{grid-template-columns:auto minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;column-gap:12px}
+  #game .bar{flex-direction:column;align-items:flex-start;gap:8px;padding-block:8px 0}
+  #game .bar .spacer{display:none}
+  #game .back{height:38px}
+  #game .stage{padding-top:6px}
+  #game .shelf{grid-column:1 / -1;padding-block:4px}
+  #tools{display:grid;grid-template-columns:auto auto;gap:10px;align-content:center}
+  .tray-count{top:-10px}
+}
 body.is-dragging .slot{cursor:grabbing}
 </style>
 </head>
@@ -241,6 +260,9 @@ body.is-dragging .slot{cursor:grabbing}
       </button>
       <button class="tool" id="tGhost" aria-pressed="false" aria-label="ภาพจางบนกระดาน" title="ภาพจางบนกระดาน">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+      <button class="tool" id="tZoom" aria-pressed="false" aria-label="ซูมกระดาน" title="ซูมกระดาน (หรือใช้สองนิ้ว)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.6-4.6M10.5 8v5M8 10.5h5"/></svg>
       </button>
       <button class="tool" id="tEdge" aria-pressed="false" aria-label="แสดงเฉพาะชิ้นขอบ" title="แสดงเฉพาะชิ้นขอบ">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1" stroke-dasharray="2 2.5"/></svg>
@@ -484,6 +506,7 @@ function showSetup(){ $('#game').hidden = true; $('#setup').hidden = false; show
 
 /* ---------- game ---------- */
 function startGame(o){
+  resetView();
   S.src = o.src; S.cols = o.cols; S.rows = o.rows; S.E = o.E; S.rotate = !!o.rotate;
   S.dataURL = o.dataURL || o.src.toDataURL('image/jpeg', .86);
   $('#ghost').src = $('#full').src = $('#refImg').src = S.dataURL;
@@ -528,11 +551,11 @@ function layout(){
   const sq = Math.max(18, Math.round(Math.min(S.cw, S.ch) / 2)) * 2;
   board.style.backgroundSize = sq + 'px ' + sq + 'px';
   S.slotSize = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--slot')) || 76;
-  S.pieces.forEach(renderPiece);
+  S.pieces.forEach(renderPiece); applyView();
 }
 
 function renderPiece(p){
-  const { cw, ch, pad } = S, pw = cw + 2 * pad, ph = ch + 2 * pad, dpr = Math.min(2, window.devicePixelRatio || 1);
+  const { cw, ch, pad } = S, pw = cw + 2 * pad, ph = ch + 2 * pad, dpr = pieceRes();
   const cv = p.el; cv.width = Math.ceil(pw * dpr); cv.height = Math.ceil(ph * dpr);
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, pw, ph);
   const ox = p.c * cw - pad, oy = p.r * ch - pad; g.translate(-ox, -oy);
@@ -563,7 +586,7 @@ function sizeFor(p){
 
 /* ---------- hit test for pieces resting on the board ---------- */
 function looseAt(x, y){
-  const br = board.getBoundingClientRect(), bx = x - br.left, by = y - br.top;
+  const { bx, by } = boardPt(x, y);
   const kids = looseEl.children;
   for (let i = kids.length - 1; i >= 0; i--){
     const p = S.pieces[+kids[i].dataset.id];
@@ -573,6 +596,97 @@ function looseAt(x, y){
   }
   return null;
 }
+
+/* ---------- zooming the puzzle board (shared by the lobby and the solo page) ----------
+   The board keeps its size (S.W x S.H) and every piece keeps its place on it; #frame is only moved and scaled with a CSS transform.
+   Screen -> board: boardPt(). Anything drawn outside the board (the piece being dragged) has to scale itself by View.z. */
+const View = { z: 1, x: 0, y: 0 };
+const boardArea = $('#boardArea'), frameEl = $('#frame');
+const viewMax = () => S.cw ? clamp(110 / Math.min(S.cw, S.ch), 2.5, 8) : 2.5;
+function applyView(smooth){
+  if (View.z < 1.02){ View.z = 1; View.x = View.y = 0; }
+  else {
+    const fit = (size, room, base, off) => { const s = size * View.z, m = 28; return (s <= room ? (room - s) / 2 : clamp(base + off, room - s - m, m)) - base; };
+    View.x = fit(frameEl.offsetWidth, boardArea.clientWidth, frameEl.offsetLeft, View.x);
+    View.y = fit(frameEl.offsetHeight, boardArea.clientHeight, frameEl.offsetTop, View.y);
+  }
+  const on = View.z > 1;
+  frameEl.style.transition = smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'transform .22s ease-out' : 'none';
+  frameEl.style.transform = on ? `translate(${View.x}px, ${View.y}px) scale(${View.z})` : '';
+  frameEl.style.setProperty('--iz', 1 / View.z); // name tags keep their size
+  boardArea.classList.toggle('zoomed', on); setPressed('#tZoom', on);
+  $('#tZoom').title = on ? `ซูม ${Math.round(View.z * 100)}% แตะเพื่อดูทั้งกระดาน` : 'ซูมกระดาน (หรือใช้สองนิ้ว)';
+}
+/* scale to z while the point under (cx, cy) on screen stays put */
+function zoomTo(cx, cy, z, smooth){
+  const r = boardArea.getBoundingClientRect(), ax = cx - r.left, ay = cy - r.top, L = frameEl.offsetLeft, T = frameEl.offsetTop;
+  z = clamp(z, 1, viewMax());
+  const lx = (ax - L - View.x) / View.z, ly = (ay - T - View.y) / View.z;
+  View.z = z; View.x = ax - L - lx * z; View.y = ay - T - ly * z; applyView(smooth);
+}
+function resetView(smooth){ View.z = 1; applyView(smooth); }
+function boardPt(x, y){ const r = board.getBoundingClientRect(); return { bx: (x - r.left) / View.z, by: (y - r.top) / View.z }; }
+/* a piece let go beyond the edge of what is visible stays at that edge, not somewhere out of sight */
+function visiblePt(x, y){ const r = boardArea.getBoundingClientRect(); return boardPt(clamp(x, r.left, r.right), clamp(y, r.top, r.bottom)); }
+/* how close to home a piece must land: about a fingertip on screen, never more than half a cell (or the neighbouring cell would lock it) */
+const snapRange = () => { const c = Math.min(S.cw, S.ch); return Math.min(Math.max(18 / View.z, c * .4), c * .5); };
+/* sharp enough to zoom into, but no sharper than the picture itself */
+const pieceRes = () => clamp(S.src.width / S.W, Math.min(2, window.devicePixelRatio || 1), 5);
+
+/* fingers: two = pinch and move, one on an empty spot = move the zoomed board */
+const Fingers = new Map(); let grip = null, panId = null;
+function gripFrom(){ const [a, b] = [...Fingers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+document.addEventListener('pointerdown', e => { // runs before the rule that drops a held piece when another finger lands
+  if (e.pointerType !== 'touch' || !boardArea.contains(e.target) || e.target.closest('#ref,.done-card')) return;
+  if (drag && drag.id !== e.pointerId && drag.from === 'loose' && Date.now() - (drag.t0 || 0) < 300) cancelDrag(false); // it was the first finger of a pinch
+}, true);
+boardArea.addEventListener('pointerdown', e => {
+  if (e.target.closest('#ref,.done-card') || !S.game) return;
+  if (e.pointerType === 'mouse'){ if (!drag && !pend && View.z > 1 && e.button < 2){ e.preventDefault(); panId = e.pointerId; Fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); boardArea.classList.add('panning'); } return; }
+  Fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (drag) return;
+  if (Fingers.size === 2){ if (typeof clearPending === 'function') clearPending(); else pend = null; panId = null; grip = gripFrom(); }
+  else if (Fingers.size === 1 && !pend && View.z > 1) panId = e.pointerId;
+});
+window.addEventListener('pointermove', e => {
+  const f = Fingers.get(e.pointerId); if (!f) return;
+  const dx = e.clientX - f.x, dy = e.clientY - f.y; f.x = e.clientX; f.y = e.clientY;
+  if (drag) return;
+  if (grip && Fingers.size >= 2){
+    const g = gripFrom(); View.x += g.x - grip.x; View.y += g.y - grip.y; const z = View.z * g.d / grip.d; grip = g; zoomTo(g.x, g.y, z);
+  } else if (panId === e.pointerId && !pend){ View.x += dx; View.y += dy; applyView(); }
+}, { passive: true });
+function liftFinger(e){
+  if (!Fingers.delete(e.pointerId)) return;
+  if (panId === e.pointerId){ panId = null; boardArea.classList.remove('panning'); }
+  if (grip && Fingers.size < 2){ grip = null; if (View.z < 1.08) resetView(true); else if (Fingers.size === 1) panId = [...Fingers.keys()][0]; }
+  else if (grip) grip = gripFrom();
+}
+window.addEventListener('pointerup', liftFinger, true); window.addEventListener('pointercancel', liftFinger, true);
+window.addEventListener('blur', () => { Fingers.clear(); grip = panId = null; boardArea.classList.remove('panning'); });
+['gesturestart', 'gesturechange'].forEach(n => boardArea.addEventListener(n, e => e.preventDefault())); // iPad Safari would zoom the page
+boardArea.addEventListener('wheel', e => {
+  if (!S.game || drag) return; e.preventDefault();
+  const step = e.deltaMode ? e.deltaY * 30 : e.deltaY;
+  zoomTo(e.clientX, e.clientY, View.z * Math.exp(-clamp(step, -120, 120) * (e.ctrlKey ? .01 : .0022)));
+}, { passive: false });
+$('#tZoom').onclick = () => { if (View.z > 1) resetView(true); else { const r = boardArea.getBoundingClientRect(); zoomTo(r.left + r.width / 2, r.top + r.height / 2, Math.min(2.5, viewMax()), true); } };
+
+/* holding a piece near the edge of a zoomed board moves the board along */
+let edgeSince = 0;
+requestAnimationFrame(function edgePan(){
+  requestAnimationFrame(edgePan);
+  if (!drag || View.z === 1){ edgeSince = 0; return; }
+  const r = boardArea.getBoundingClientRect(), px = drag.x - drag.gx, py = drag.y - drag.gy, EX = Math.min(54, r.width * .14), EY = Math.min(54, r.height * .14);
+  const push = (v, a, b, E) => v < a + E ? (a + E - v) / E : v > b - E ? (b - E - v) / E : 0;
+  const vx = clamp(push(px, r.left, r.right, EX), -1, 1), vy = clamp(push(py, r.top, r.bottom, EY), -1, 1);
+  if (!vx && !vy) drag.inside = true; // a piece coming up from the tray crosses the edge first: wait until it has been inside
+  if ((!vx && !vy) || !drag.inside || drag.y > r.bottom + 6){ edgeSince = 0; return; }
+  const now = performance.now(); if (!edgeSince) edgeSince = now;
+  if (now - edgeSince < 350) return; // only passing through
+  const bx = View.x, by = View.y; View.x += vx * 9; View.y += vy * 9; applyView();
+  if ((View.x !== bx || View.y !== by) && typeof sendDrag === 'function') sendDrag();
+});
 
 /* ---------- pointer input ---------- */
 let pend = null, drag = null;
@@ -585,7 +699,7 @@ tray.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') e.preventDefault();
 });
 $('#boardArea').addEventListener('pointerdown', e => {
-  if (drag || pend || e.button > 0 || !S.running) return;
+  if (drag || pend || grip || e.button > 0 || !S.running) return;
   const p = looseAt(e.clientX, e.clientY); if (!p) return;
   audioInit(); e.preventDefault();
   pend = { p, from: 'loose', id: e.pointerId, x0: e.clientX, y0: e.clientY, type: e.pointerType };
@@ -635,28 +749,29 @@ document.addEventListener('pointerdown', e => { if (drag && e.pointerId !== drag
 
 function startDrag(e){
   const p = pend.p, from = pend.from;
-  drag = { p, from, id: pend.id, x: e.clientX, y: e.clientY, gx: 0, gy: 0 };
+  drag = { p, from, id: pend.id, x: e.clientX, y: e.clientY, gx: 0, gy: 0, t0: Date.now() };
   if (from === 'tray'){
-    drag.gy = pend.type === 'mouse' ? 0 : Math.min(70, p.ph * .45);
-    drag.next = p.slot.nextSibling; p.slot.remove();
+    drag.gy = pend.type === 'mouse' ? 0 : clamp(p.ph * View.z * .45, 34, 70);
+    drag.next = p.slot.nextSibling; p.slot.classList.add('gone'); // stays in the page until the finger lifts: the browser sends the touch to it
   } else {
     const br = board.getBoundingClientRect();
-    drag.gx = pend.x0 - (br.left + p.fx * S.W); drag.gy = pend.y0 - (br.top + p.fy * S.H);
+    drag.gx = pend.x0 - (br.left + p.fx * S.W * View.z); drag.gy = pend.y0 - (br.top + p.fy * S.H * View.z);
   }
   pend = null;
   p.where = 'drag'; p.el.className = 'piece dragging'; sizeFor(p); dragLayer.appendChild(p.el);
   try { document.documentElement.setPointerCapture(drag.id); } catch(err){}
   document.body.classList.add('is-dragging'); place(); sfxPick();
 }
-function place(){ const p = drag.p; p.el.style.transform = `translate3d(${drag.x - drag.gx - p.pw / 2}px, ${drag.y - drag.gy - p.ph / 2}px, 0) rotate(${p.deg}deg)`; }
-function finishDrag(){ drag = null; document.body.classList.remove('is-dragging'); }
+function place(){ const p = drag.p; p.el.style.transform = `translate3d(${drag.x - drag.gx - p.pw / 2}px, ${drag.y - drag.gy - p.ph / 2}px, 0) scale(${View.z}) rotate(${p.deg}deg)`; }
+function finishDrag(){ if (drag && drag.p.where !== 'tray') drag.p.slot.remove(); drag = null; document.body.classList.remove('is-dragging'); }
 
 function drop(){
-  const p = drag.p, br = board.getBoundingClientRect(), shelf = $('.shelf').getBoundingClientRect();
-  if (drag.y > shelf.top + 4){ toTray(p, drag.from === 'tray' ? drag.next : tray.firstChild); finishDrag(); save(); updateProg(); return; }
-  const bx = drag.x - drag.gx - br.left, by = drag.y - drag.gy - br.top;
+  const p = drag.p, shelf = $('.shelf').getBoundingClientRect();
+  const at = boardPt(drag.x - drag.gx, drag.y - drag.gy), home = p.rot === 0 && Math.hypot(at.bx - (p.c + .5) * S.cw, at.by - (p.r + .5) * S.ch) < snapRange();
+  if (drag.y > shelf.top + 4 && !home){ toTray(p, drag.from === 'tray' ? drag.next : tray.firstChild); finishDrag(); save(); updateProg(); return; }
+  const { bx, by } = at, v = visiblePt(drag.x - drag.gx, drag.y - drag.gy);
   if (!snap(p, bx, by)){
-    p.fx = clamp(bx, 0, S.W) / S.W; p.fy = clamp(by, 0, S.H) / S.H;
+    p.fx = clamp(v.bx, 0, S.W) / S.W; p.fy = clamp(v.by, 0, S.H) / S.H;
     p.where = 'loose'; p.el.className = 'piece loose'; p.el.dataset.id = p.id;
     p.el.style.transition = 'none'; sizeFor(p); looseEl.appendChild(p.el); void p.el.offsetWidth; p.el.style.transition = '';
     sfxSet();
@@ -666,7 +781,7 @@ function drop(){
 function cancelDrag(){ const p = drag.p; if (drag.from === 'tray') toTray(p, drag.next); else { p.where = 'loose'; p.el.className = 'piece loose'; sizeFor(p); looseEl.appendChild(p.el); } finishDrag(); }
 
 function toTray(p, before){
-  p.where = 'tray'; p.el.className = 'piece'; p.slot.appendChild(p.el);
+  p.where = 'tray'; p.el.className = 'piece'; p.slot.classList.remove('gone'); p.slot.appendChild(p.el);
   if (before && before.parentNode === tray) tray.insertBefore(p.slot, before); else tray.insertBefore(p.slot, tray.firstChild);
   p.slot.hidden = S.filterEdges && !p.edge;
   sizeFor(p);
@@ -677,7 +792,7 @@ function toTray(p, before){
 /* snap: center close to its home and rotated upright */
 function snap(p, bx, by){
   if (p.rot !== 0) return false;
-  const hx = (p.c + .5) * S.cw, hy = (p.r + .5) * S.ch, thr = Math.min(Math.max(18, Math.min(S.cw, S.ch) * .4), Math.min(S.cw, S.ch) * .5);
+  const hx = (p.c + .5) * S.cw, hy = (p.r + .5) * S.ch, thr = snapRange();
   if (Math.hypot(bx - hx, by - hy) >= thr) return false;
   p.where = 'placed'; p.el.className = 'piece placed'; sizeFor(p);
   p.el.style.transition = 'none'; p.el.style.transform = `translate(${bx - hx}px, ${by - hy}px)`; placedEl.appendChild(p.el);
@@ -720,6 +835,7 @@ $('#againBtn').onclick = () => { S.game = false; showSetup(); };
 $('#viewBtn').onclick = () => { $('#done').hidden = true; };
 
 function complete(silent){
+  resetView(true);
   S.running = false;
   try { localStorage.removeItem(KEY); } catch(e){}
   $('#doneInfo').textContent = `${S.pieces.length} ชิ้น · ใช้เวลา ${fmt(S.elapsed)}` + (S.rotate ? ' · ระดับยาก' : '');

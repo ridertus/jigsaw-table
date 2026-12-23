@@ -1,6 +1,9 @@
 import pathlib
 HERE = pathlib.Path(__file__).parent
-s=open(HERE / 'page.html').read()
+s=open(HERE / 'page.html', encoding='utf-8').read()
+for mark, name in (('/*ZOOM_JS*/', 'zoom.js'), ('/*ZOOM_CSS*/', 'zoom.css')):
+    assert s.count(mark) == 1
+    s = s.replace(mark, (HERE.parent / 'shared' / name).read_text(encoding='utf-8'))
 i=s.index('<section id="setup">')
 head, body = s[:i], s[i:]
 html=f'''<!doctype html>
@@ -22,4 +25,4 @@ html=f'''<!doctype html>
 </body>
 </html>
 '''
-open(HERE.parent.parent / 'index.html','w').write(html)
+open(HERE.parent.parent / 'index.html','w', encoding='utf-8').write(html)

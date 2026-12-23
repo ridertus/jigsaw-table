@@ -409,7 +409,7 @@ function tableTapped(){
 }
 function openPuzzle(){
   $('#game').hidden = false; document.body.classList.add('puzzle-open');
-  relayout(); refetch();
+  relayout(); refetch(); playAct();
 }
 function closePuzzle(){ if (drag) cancelDrag(false); pend = null; $('#game').hidden = true; document.body.classList.remove('puzzle-open'); }
 $('#backBtn').onclick = closePuzzle;

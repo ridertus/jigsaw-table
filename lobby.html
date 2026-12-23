@@ -215,7 +215,7 @@ input{font:inherit}
 #remote{position:absolute;inset:0;pointer-events:none;z-index:2}
 .piece.remote{position:absolute;filter:drop-shadow(0 10px 8px rgba(0,0,0,.4));transition:left .09s linear,top .09s linear,transform .15s}
 .piece.loose{transition:left .2s ease-out,top .2s ease-out,transform .15s ease-out}
-.tag{position:absolute;transform:translate(-50%,-100%);padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;white-space:nowrap;pointer-events:none;box-shadow:0 2px 4px rgba(0,0,0,.3);transition:left .09s linear,top .09s linear}
+.tag{position:absolute;transform:translate(-50%,-100%) scale(var(--iz,1));transform-origin:50% 100%;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;white-space:nowrap;pointer-events:none;box-shadow:0 2px 4px rgba(0,0,0,.3);transition:left .09s linear,top .09s linear}
 .slot.held{opacity:.35}
 
 #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 120px);transform:translateX(-50%);z-index:90;background:rgba(30,30,30,.85);color:#fff;padding:8px 16px;border-radius:999px;font-size:14px;pointer-events:none;max-width:calc(100% - 32px);text-align:center}
@@ -490,6 +490,12 @@ input[type=range]{width:100%;accent-color:var(--mint)}
 .al-del{color:#9b3029}
 .btn:disabled{opacity:.55;cursor:default}
 #warnSave{justify-self:start;min-height:40px;font-size:14px}
+
+/* zoomed puzzle board (src/shared/zoom.js) */
+#frame{transform-origin:0 0}
+#boardArea.zoomed{overflow:hidden;border-radius:12px}
+#boardArea.zoomed{cursor:grab}
+#boardArea.panning{cursor:grabbing}
 
 /* shared drawing board */
 #draw{position:fixed;left:0;right:0;top:0;bottom:calc(var(--chatH) + env(safe-area-inset-bottom,0px));z-index:30;background:#fbf5e6;overflow:hidden}
@@ -1094,6 +1100,9 @@ body.draw-open .ticker{bottom:calc(var(--chatH) + env(safe-area-inset-bottom,0px
       </button>
       <button class="tool" id="tGhost" aria-pressed="false" aria-label="ภาพจางบนกระดาน" title="ภาพจางบนกระดาน">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+      <button class="tool" id="tZoom" aria-pressed="false" aria-label="ซูมกระดาน" title="ซูมกระดาน (หรือใช้สองนิ้ว)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.6-4.6M10.5 8v5M8 10.5h5"/></svg>
       </button>
       <button class="tool" id="tEdge" aria-pressed="false" aria-label="แสดงเฉพาะชิ้นขอบ" title="แสดงเฉพาะชิ้นขอบ">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1" stroke-dasharray="2 2.5"/></svg>
@@ -2800,10 +2809,101 @@ function renderTableSheet(){
 $('#tgClose').onclick = () => { $('#tableSheet').hidden = true; };
 $('#tableSheet').addEventListener('click', e => { if (e.target.id === 'tableSheet') $('#tableSheet').hidden = true; });
 
+/* ---------- zooming the puzzle board (shared by the lobby and the solo page) ----------
+   The board keeps its size (S.W x S.H) and every piece keeps its place on it; #frame is only moved and scaled with a CSS transform.
+   Screen -> board: boardPt(). Anything drawn outside the board (the piece being dragged) has to scale itself by View.z. */
+const View = { z: 1, x: 0, y: 0 };
+const boardArea = $('#boardArea'), frameEl = $('#frame');
+const viewMax = () => S.cw ? clamp(110 / Math.min(S.cw, S.ch), 2.5, 8) : 2.5;
+function applyView(smooth){
+  if (View.z < 1.02){ View.z = 1; View.x = View.y = 0; }
+  else {
+    const fit = (size, room, base, off) => { const s = size * View.z, m = 28; return (s <= room ? (room - s) / 2 : clamp(base + off, room - s - m, m)) - base; };
+    View.x = fit(frameEl.offsetWidth, boardArea.clientWidth, frameEl.offsetLeft, View.x);
+    View.y = fit(frameEl.offsetHeight, boardArea.clientHeight, frameEl.offsetTop, View.y);
+  }
+  const on = View.z > 1;
+  frameEl.style.transition = smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'transform .22s ease-out' : 'none';
+  frameEl.style.transform = on ? `translate(${View.x}px, ${View.y}px) scale(${View.z})` : '';
+  frameEl.style.setProperty('--iz', 1 / View.z); // name tags keep their size
+  boardArea.classList.toggle('zoomed', on); setPressed('#tZoom', on);
+  $('#tZoom').title = on ? `ซูม ${Math.round(View.z * 100)}% แตะเพื่อดูทั้งกระดาน` : 'ซูมกระดาน (หรือใช้สองนิ้ว)';
+}
+/* scale to z while the point under (cx, cy) on screen stays put */
+function zoomTo(cx, cy, z, smooth){
+  const r = boardArea.getBoundingClientRect(), ax = cx - r.left, ay = cy - r.top, L = frameEl.offsetLeft, T = frameEl.offsetTop;
+  z = clamp(z, 1, viewMax());
+  const lx = (ax - L - View.x) / View.z, ly = (ay - T - View.y) / View.z;
+  View.z = z; View.x = ax - L - lx * z; View.y = ay - T - ly * z; applyView(smooth);
+}
+function resetView(smooth){ View.z = 1; applyView(smooth); }
+function boardPt(x, y){ const r = board.getBoundingClientRect(); return { bx: (x - r.left) / View.z, by: (y - r.top) / View.z }; }
+/* a piece let go beyond the edge of what is visible stays at that edge, not somewhere out of sight */
+function visiblePt(x, y){ const r = boardArea.getBoundingClientRect(); return boardPt(clamp(x, r.left, r.right), clamp(y, r.top, r.bottom)); }
+/* how close to home a piece must land: about a fingertip on screen, never more than half a cell (or the neighbouring cell would lock it) */
+const snapRange = () => { const c = Math.min(S.cw, S.ch); return Math.min(Math.max(18 / View.z, c * .4), c * .5); };
+/* sharp enough to zoom into, but no sharper than the picture itself */
+const pieceRes = () => clamp(S.src.width / S.W, Math.min(2, window.devicePixelRatio || 1), 5);
+
+/* fingers: two = pinch and move, one on an empty spot = move the zoomed board */
+const Fingers = new Map(); let grip = null, panId = null;
+function gripFrom(){ const [a, b] = [...Fingers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+document.addEventListener('pointerdown', e => { // runs before the rule that drops a held piece when another finger lands
+  if (e.pointerType !== 'touch' || !boardArea.contains(e.target) || e.target.closest('#ref,.done-card')) return;
+  if (drag && drag.id !== e.pointerId && drag.from === 'loose' && Date.now() - (drag.t0 || 0) < 300) cancelDrag(false); // it was the first finger of a pinch
+}, true);
+boardArea.addEventListener('pointerdown', e => {
+  if (e.target.closest('#ref,.done-card') || !S.game) return;
+  if (e.pointerType === 'mouse'){ if (!drag && !pend && View.z > 1 && e.button < 2){ e.preventDefault(); panId = e.pointerId; Fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); boardArea.classList.add('panning'); } return; }
+  Fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (drag) return;
+  if (Fingers.size === 2){ if (typeof clearPending === 'function') clearPending(); else pend = null; panId = null; grip = gripFrom(); }
+  else if (Fingers.size === 1 && !pend && View.z > 1) panId = e.pointerId;
+});
+window.addEventListener('pointermove', e => {
+  const f = Fingers.get(e.pointerId); if (!f) return;
+  const dx = e.clientX - f.x, dy = e.clientY - f.y; f.x = e.clientX; f.y = e.clientY;
+  if (drag) return;
+  if (grip && Fingers.size >= 2){
+    const g = gripFrom(); View.x += g.x - grip.x; View.y += g.y - grip.y; const z = View.z * g.d / grip.d; grip = g; zoomTo(g.x, g.y, z);
+  } else if (panId === e.pointerId && !pend){ View.x += dx; View.y += dy; applyView(); }
+}, { passive: true });
+function liftFinger(e){
+  if (!Fingers.delete(e.pointerId)) return;
+  if (panId === e.pointerId){ panId = null; boardArea.classList.remove('panning'); }
+  if (grip && Fingers.size < 2){ grip = null; if (View.z < 1.08) resetView(true); else if (Fingers.size === 1) panId = [...Fingers.keys()][0]; }
+  else if (grip) grip = gripFrom();
+}
+window.addEventListener('pointerup', liftFinger, true); window.addEventListener('pointercancel', liftFinger, true);
+window.addEventListener('blur', () => { Fingers.clear(); grip = panId = null; boardArea.classList.remove('panning'); });
+['gesturestart', 'gesturechange'].forEach(n => boardArea.addEventListener(n, e => e.preventDefault())); // iPad Safari would zoom the page
+boardArea.addEventListener('wheel', e => {
+  if (!S.game || drag) return; e.preventDefault();
+  const step = e.deltaMode ? e.deltaY * 30 : e.deltaY;
+  zoomTo(e.clientX, e.clientY, View.z * Math.exp(-clamp(step, -120, 120) * (e.ctrlKey ? .01 : .0022)));
+}, { passive: false });
+$('#tZoom').onclick = () => { if (View.z > 1) resetView(true); else { const r = boardArea.getBoundingClientRect(); zoomTo(r.left + r.width / 2, r.top + r.height / 2, Math.min(2.5, viewMax()), true); } };
+
+/* holding a piece near the edge of a zoomed board moves the board along */
+let edgeSince = 0;
+requestAnimationFrame(function edgePan(){
+  requestAnimationFrame(edgePan);
+  if (!drag || View.z === 1){ edgeSince = 0; return; }
+  const r = boardArea.getBoundingClientRect(), px = drag.x - drag.gx, py = drag.y - drag.gy, EX = Math.min(54, r.width * .14), EY = Math.min(54, r.height * .14);
+  const push = (v, a, b, E) => v < a + E ? (a + E - v) / E : v > b - E ? (b - E - v) / E : 0;
+  const vx = clamp(push(px, r.left, r.right, EX), -1, 1), vy = clamp(push(py, r.top, r.bottom, EY), -1, 1);
+  if (!vx && !vy) drag.inside = true; // a piece coming up from the tray crosses the edge first: wait until it has been inside
+  if ((!vx && !vy) || !drag.inside || drag.y > r.bottom + 6){ edgeSince = 0; return; }
+  const now = performance.now(); if (!edgeSince) edgeSince = now;
+  if (now - edgeSince < 350) return; // only passing through
+  const bx = View.x, by = View.y; View.x += vx * 9; View.y += vy * 9; applyView();
+  if ((View.x !== bx || View.y !== by) && typeof sendDrag === 'function') sendDrag();
+});
+
 /* ---------- game ---------- */
 function startGame(room, canvas, rows){
   S.room = room; S.code = room.code; S.src = canvas; S.cols = room.cols; S.rows = room.rows; S.E = room.edges; S.rotate = room.rotate;
-  S.created = Date.parse(room.created_at); S.doneAt = room.done_at ? Date.parse(room.done_at) : null; S.doneShown = false;
+  resetView(); playFrom(room); S.created = Date.parse(room.created_at); S.doneAt = room.done_at ? Date.parse(room.done_at) : null; S.doneShown = false;
   $('#ghost').src = $('#full').src = $('#refImg').src = room.image;
   placedEl.innerHTML = ''; looseEl.innerHTML = ''; remoteEl.innerHTML = ''; tray.innerHTML = '';
   $('#done').hidden = true; $('#full').classList.remove('show'); renderSaveBtns();
@@ -2839,11 +2939,11 @@ function layout(){
   const sq = Math.max(18, Math.round(Math.min(S.cw, S.ch) / 2)) * 2;
   board.style.backgroundSize = sq + 'px ' + sq + 'px';
   S.slotSize = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--slot')) || 76;
-  S.pieces.forEach(renderPiece);
+  S.pieces.forEach(renderPiece); applyView();
 }
 
 function renderPiece(p){
-  const { cw, ch, pad } = S, pw = cw + 2 * pad, ph = ch + 2 * pad, dpr = Math.min(2, window.devicePixelRatio || 1);
+  const { cw, ch, pad } = S, pw = cw + 2 * pad, ph = ch + 2 * pad, dpr = pieceRes();
   const cv = p.el; cv.width = Math.ceil(pw * dpr); cv.height = Math.ceil(ph * dpr);
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, pw, ph);
   const ox = p.c * cw - pad, oy = p.r * ch - pad; g.translate(-ox, -oy);
@@ -2896,12 +2996,9 @@ function show(p, sound){
 }
 function posTag(p){ if (p.tag && p.rpos){ p.tag.style.left = p.rpos.fx * S.W + 'px'; p.tag.style.top = (p.rpos.fy * S.H - p.ph / 2 + S.pad * .5) + 'px'; } }
 
-/* how close to home a piece must land. Never more than half a cell, or a drop on the neighbouring cell would lock in */
-const snapRange = () => { const c = Math.min(S.cw, S.ch); return Math.min(Math.max(18, c * .4), c * .5); };
-
 /* ---------- hit test for pieces resting on the board ---------- */
 function looseAt(x, y){
-  const br = board.getBoundingClientRect(), bx = x - br.left, by = y - br.top;
+  const { bx, by } = boardPt(x, y);
   const kids = looseEl.children;
   for (let i = kids.length - 1; i >= 0; i--){
     const p = S.pieces[+kids[i].dataset.id];
@@ -2943,7 +3040,7 @@ tray.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') e.preventDefault();
 });
 $('#boardArea').addEventListener('pointerdown', e => {
-  if (drag || pend || e.button > 0 || !S.game || S.doneShown) return;
+  if (drag || pend || grip || e.button > 0 || !S.game || S.doneShown) return;
   const p = looseAt(e.clientX, e.clientY); if (!p) return;
   audioInit(); e.preventDefault();
   const captureTarget = capturePointer(e);
@@ -3000,20 +3097,20 @@ function startDrag(e){
   if (!pend || drag) return;
   const pending = pend, p = pending.p, from = pending.from;
   const rect = p.el.getBoundingClientRect();
-  drag = { p, from, id: pending.id, captureTarget: pending.captureTarget, x: e.clientX, y: e.clientY, gx: 0, gy: 0, sent: 0, finishing: false };
-  if (from === 'tray' && pending.type !== 'mouse') drag.gy = clamp(p.ph * .45, 34, 70); // float above the finger so it isn't covered
+  drag = { p, from, id: pending.id, captureTarget: pending.captureTarget, x: e.clientX, y: e.clientY, gx: 0, gy: 0, sent: 0, finishing: false, t0: Date.now() };
+  if (from === 'tray' && pending.type !== 'mouse') drag.gy = clamp(p.ph * View.z * .45, 34, 70); // float above the finger so it isn't covered
   else if (from === 'tray'){
     drag.gx = pending.x0 - (rect.left + rect.width / 2);
     drag.gy = pending.y0 - (rect.top + rect.height / 2);
-  } else { const br = board.getBoundingClientRect(); drag.gx = pending.x0 - (br.left + p.srv.fx * S.W); drag.gy = pending.y0 - (br.top + p.srv.fy * S.H); }
+  } else { const br = board.getBoundingClientRect(); drag.gx = pending.x0 - (br.left + p.srv.fx * S.W * View.z); drag.gy = pending.y0 - (br.top + p.srv.fy * S.H * View.z); }
   pend = null;
   p.where = 'drag'; p.el.className = 'piece dragging'; sizeFor(p); dragLayer.appendChild(p.el);
   p.slot.classList.add('gone');
   document.body.classList.add('is-dragging'); place(); sfxPick();
   setHold(p.id); sendDrag(true);
 }
-function place(){ const p = drag.p; p.el.style.transform = `translate3d(${drag.x - drag.gx - p.pw / 2}px, ${drag.y - drag.gy - p.ph / 2}px, 0) rotate(${p.deg}deg)`; }
-function dragPos(){ const br = board.getBoundingClientRect(); return { bx: drag.x - drag.gx - br.left, by: drag.y - drag.gy - br.top }; }
+function place(){ const p = drag.p; p.el.style.transform = `translate3d(${drag.x - drag.gx - p.pw / 2}px, ${drag.y - drag.gy - p.ph / 2}px, 0) scale(${View.z}) rotate(${p.deg}deg)`; }
+const dragPos = () => boardPt(drag.x - drag.gx, drag.y - drag.gy);
 let dragTimer = 0;
 function sendDrag(now){
   if (!S.chan || !drag) return;
@@ -3040,10 +3137,10 @@ function dropPuzzle(){
   // the piece floats above the finger, so for the bottom row the finger may already be over the tray: a piece that is home always wins
   const hx = (p.c + .5) * S.cw, hy = (p.r + .5) * S.ch, home = p.srv.rot === 0 && Math.hypot(bx - hx, by - hy) < snapRange();
   const inShelf = active.y - shelf.top;
-  if (!home && (inShelf > 24 || (inShelf > 4 && by > S.H))) res = { ...p.srv, state: 'tray' };
+  if (!home && (inShelf > 24 || (inShelf > 4 && active.y - active.gy > Math.min(boardArea.getBoundingClientRect().bottom, board.getBoundingClientRect().bottom)))) res = { ...p.srv, state: 'tray' };
   else {
     if (home){ res = { state: 'placed', fx: hx / S.W, fy: hy / S.H, rot: 0 }; snapped = true; }
-    else res = { state: 'loose', fx: clamp(bx, 0, S.W) / S.W, fy: clamp(by, 0, S.H) / S.H, rot: p.srv.rot };
+    else { const v = visiblePt(active.x - active.gx, active.y - active.gy); res = { state: 'loose', fx: clamp(v.bx, 0, S.W) / S.W, fy: clamp(v.by, 0, S.H) / S.H, rot: p.srv.rot }; }
   }
   endDrag();
   p.srv = res;
@@ -3147,6 +3244,31 @@ function relayout(){
   if (allPlaced() && !S.doneShown) complete(true);
 }
 
+/* ---------- time spent on the puzzle ----------
+   Only time while somebody has the puzzle open and is doing something. The server adds it up (play_tick in supabase/play_time.sql),
+   so two people playing together count once. Without that SQL the old clock is used: time since the picture was put down. */
+const Play = { on: false, sec: 0, at: 0, act: 0, ask: false };
+const IDLE = 180000; // nobody touched anything for 3 minutes = not playing
+function playFrom(room){ Play.on = typeof room.played === 'number'; Play.sec = room.played || 0; Play.at = 0; }
+const playing = () => S.game && !S.doneAt && !$('#game').hidden && !document.hidden && Date.now() - Play.act < IDLE;
+function playSeconds(){
+  if (!Play.on) return Math.max(0, ((S.doneAt || Date.now()) - S.created) / 1000);
+  return Play.sec + (Play.at && !S.doneAt ? Math.min(20, (Date.now() - Play.at) / 1000) : 0); // between two answers from the server
+}
+async function playTick(){
+  const code = S.code; if (!Play.on || !code) return; Play.ask = true;
+  try { const { data } = await sb.rpc('play_tick', { p_code: code }); if (typeof data === 'number' && code === S.code){ Play.sec = data; Play.at = playing() ? Date.now() : 0; } } catch(e){} Play.ask = false;
+}
+const playInfo = () => { $('#doneInfo').textContent = `${S.pieces.length} ชิ้น · ใช้เวลา ${fmtT(Math.floor(playSeconds()))}` + (S.rotate ? ' · ระดับยาก' : ''); };
+function playDone(){
+  Play.sec = playSeconds(); Play.at = 0; playInfo();
+  const code = S.code; if (Play.on) setTimeout(() => playTick().then(() => { if (code === S.code && S.doneShown){ playInfo(); tickTime(); } }), 700); // once the last piece is saved
+}
+function playAct(){ Play.act = Date.now(); if (!Play.at && !Play.ask && playing()) playTick(); }
+$('#game').addEventListener('pointerdown', playAct, true);
+$('#game').addEventListener('pointermove', () => { if (Date.now() - Play.act > 5000) playAct(); }, { passive: true });
+setInterval(() => { if (playing()) playTick(); else if (Play.at){ Play.sec = playSeconds(); Play.at = 0; } }, 10000);
+
 /* ---------- HUD, tools, tray ---------- */
 const allPlaced = () => S.pieces.length > 0 && S.pieces.every(p => p.srv.state === 'placed');
 function checkDone(){ if (!S.doneShown && allPlaced()) complete(false); }
@@ -3186,8 +3308,7 @@ $('#tr').onclick = () => tray.scrollBy({ left: tray.clientWidth * .8, behavior: 
 tray.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)){ tray.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 function complete(silent){
   S.doneShown = true; if (!S.doneAt) S.doneAt = Date.now();
-  tickTime();
-  $('#doneInfo').textContent = `${S.pieces.length} ชิ้น · ใช้เวลา ${fmtT(Math.max(0, Math.round((S.doneAt - S.created) / 1000)))}` + (S.rotate ? ' · ระดับยาก' : '');
+  resetView(true); tickTime(); playDone();
   $('#done').hidden = false; $('#full').classList.add('show');
   if (silent) return;
   sfxDone();
@@ -3202,7 +3323,7 @@ function complete(silent){
   }
 }
 
-function tickTime(){ if (!S.game) return; const end = S.doneAt || Date.now(); $('#time').textContent = fmtT(Math.max(0, Math.floor((end - S.created) / 1000))); }
+function tickTime(){ if (!S.game) return; $('#time').textContent = fmtT(Math.floor(playSeconds())); }
 setInterval(tickTime, 1000);
 
 let rt = 0;
@@ -7201,7 +7322,7 @@ function tableTapped(){
 }
 function openPuzzle(){
   $('#game').hidden = false; document.body.classList.add('puzzle-open');
-  relayout(); refetch();
+  relayout(); refetch(); playAct();
 }
 function closePuzzle(){ if (drag) cancelDrag(false); pend = null; $('#game').hidden = true; document.body.classList.remove('puzzle-open'); }
 $('#backBtn').onclick = closePuzzle;

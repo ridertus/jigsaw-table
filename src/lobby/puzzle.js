@@ -1,7 +1,7 @@
 /* ---------- game ---------- */
 function startGame(room, canvas, rows){
   S.room = room; S.code = room.code; S.src = canvas; S.cols = room.cols; S.rows = room.rows; S.E = room.edges; S.rotate = room.rotate;
-  S.created = Date.parse(room.created_at); S.doneAt = room.done_at ? Date.parse(room.done_at) : null; S.doneShown = false;
+  resetView(); playFrom(room); S.created = Date.parse(room.created_at); S.doneAt = room.done_at ? Date.parse(room.done_at) : null; S.doneShown = false;
   $('#ghost').src = $('#full').src = $('#refImg').src = room.image;
   placedEl.innerHTML = ''; looseEl.innerHTML = ''; remoteEl.innerHTML = ''; tray.innerHTML = '';
   $('#done').hidden = true; $('#full').classList.remove('show'); renderSaveBtns();
@@ -37,11 +37,11 @@ function layout(){
   const sq = Math.max(18, Math.round(Math.min(S.cw, S.ch) / 2)) * 2;
   board.style.backgroundSize = sq + 'px ' + sq + 'px';
   S.slotSize = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--slot')) || 76;
-  S.pieces.forEach(renderPiece);
+  S.pieces.forEach(renderPiece); applyView();
 }
 
 function renderPiece(p){
-  const { cw, ch, pad } = S, pw = cw + 2 * pad, ph = ch + 2 * pad, dpr = Math.min(2, window.devicePixelRatio || 1);
+  const { cw, ch, pad } = S, pw = cw + 2 * pad, ph = ch + 2 * pad, dpr = pieceRes();
   const cv = p.el; cv.width = Math.ceil(pw * dpr); cv.height = Math.ceil(ph * dpr);
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, pw, ph);
   const ox = p.c * cw - pad, oy = p.r * ch - pad; g.translate(-ox, -oy);
@@ -94,12 +94,9 @@ function show(p, sound){
 }
 function posTag(p){ if (p.tag && p.rpos){ p.tag.style.left = p.rpos.fx * S.W + 'px'; p.tag.style.top = (p.rpos.fy * S.H - p.ph / 2 + S.pad * .5) + 'px'; } }
 
-/* how close to home a piece must land. Never more than half a cell, or a drop on the neighbouring cell would lock in */
-const snapRange = () => { const c = Math.min(S.cw, S.ch); return Math.min(Math.max(18, c * .4), c * .5); };
-
 /* ---------- hit test for pieces resting on the board ---------- */
 function looseAt(x, y){
-  const br = board.getBoundingClientRect(), bx = x - br.left, by = y - br.top;
+  const { bx, by } = boardPt(x, y);
   const kids = looseEl.children;
   for (let i = kids.length - 1; i >= 0; i--){
     const p = S.pieces[+kids[i].dataset.id];
@@ -141,7 +138,7 @@ tray.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse') e.preventDefault();
 });
 $('#boardArea').addEventListener('pointerdown', e => {
-  if (drag || pend || e.button > 0 || !S.game || S.doneShown) return;
+  if (drag || pend || grip || e.button > 0 || !S.game || S.doneShown) return;
   const p = looseAt(e.clientX, e.clientY); if (!p) return;
   audioInit(); e.preventDefault();
   const captureTarget = capturePointer(e);
@@ -198,20 +195,20 @@ function startDrag(e){
   if (!pend || drag) return;
   const pending = pend, p = pending.p, from = pending.from;
   const rect = p.el.getBoundingClientRect();
-  drag = { p, from, id: pending.id, captureTarget: pending.captureTarget, x: e.clientX, y: e.clientY, gx: 0, gy: 0, sent: 0, finishing: false };
-  if (from === 'tray' && pending.type !== 'mouse') drag.gy = clamp(p.ph * .45, 34, 70); // float above the finger so it isn't covered
+  drag = { p, from, id: pending.id, captureTarget: pending.captureTarget, x: e.clientX, y: e.clientY, gx: 0, gy: 0, sent: 0, finishing: false, t0: Date.now() };
+  if (from === 'tray' && pending.type !== 'mouse') drag.gy = clamp(p.ph * View.z * .45, 34, 70); // float above the finger so it isn't covered
   else if (from === 'tray'){
     drag.gx = pending.x0 - (rect.left + rect.width / 2);
     drag.gy = pending.y0 - (rect.top + rect.height / 2);
-  } else { const br = board.getBoundingClientRect(); drag.gx = pending.x0 - (br.left + p.srv.fx * S.W); drag.gy = pending.y0 - (br.top + p.srv.fy * S.H); }
+  } else { const br = board.getBoundingClientRect(); drag.gx = pending.x0 - (br.left + p.srv.fx * S.W * View.z); drag.gy = pending.y0 - (br.top + p.srv.fy * S.H * View.z); }
   pend = null;
   p.where = 'drag'; p.el.className = 'piece dragging'; sizeFor(p); dragLayer.appendChild(p.el);
   p.slot.classList.add('gone');
   document.body.classList.add('is-dragging'); place(); sfxPick();
   setHold(p.id); sendDrag(true);
 }
-function place(){ const p = drag.p; p.el.style.transform = `translate3d(${drag.x - drag.gx - p.pw / 2}px, ${drag.y - drag.gy - p.ph / 2}px, 0) rotate(${p.deg}deg)`; }
-function dragPos(){ const br = board.getBoundingClientRect(); return { bx: drag.x - drag.gx - br.left, by: drag.y - drag.gy - br.top }; }
+function place(){ const p = drag.p; p.el.style.transform = `translate3d(${drag.x - drag.gx - p.pw / 2}px, ${drag.y - drag.gy - p.ph / 2}px, 0) scale(${View.z}) rotate(${p.deg}deg)`; }
+const dragPos = () => boardPt(drag.x - drag.gx, drag.y - drag.gy);
 let dragTimer = 0;
 function sendDrag(now){
   if (!S.chan || !drag) return;
@@ -238,10 +235,10 @@ function dropPuzzle(){
   // the piece floats above the finger, so for the bottom row the finger may already be over the tray: a piece that is home always wins
   const hx = (p.c + .5) * S.cw, hy = (p.r + .5) * S.ch, home = p.srv.rot === 0 && Math.hypot(bx - hx, by - hy) < snapRange();
   const inShelf = active.y - shelf.top;
-  if (!home && (inShelf > 24 || (inShelf > 4 && by > S.H))) res = { ...p.srv, state: 'tray' };
+  if (!home && (inShelf > 24 || (inShelf > 4 && active.y - active.gy > Math.min(boardArea.getBoundingClientRect().bottom, board.getBoundingClientRect().bottom)))) res = { ...p.srv, state: 'tray' };
   else {
     if (home){ res = { state: 'placed', fx: hx / S.W, fy: hy / S.H, rot: 0 }; snapped = true; }
-    else res = { state: 'loose', fx: clamp(bx, 0, S.W) / S.W, fy: clamp(by, 0, S.H) / S.H, rot: p.srv.rot };
+    else { const v = visiblePt(active.x - active.gx, active.y - active.gy); res = { state: 'loose', fx: clamp(v.bx, 0, S.W) / S.W, fy: clamp(v.by, 0, S.H) / S.H, rot: p.srv.rot }; }
   }
   endDrag();
   p.srv = res;
