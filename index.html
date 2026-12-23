@@ -31,7 +31,7 @@
 }
 @media (max-height:520px), (max-width:560px){ :root{ --slot:62px; --tool:44px; } }
 *{box-sizing:border-box}
-html{height:100%;box-sizing:border-box;background:var(--wall)}
+html{height:100%;overscroll-behavior:none;box-sizing:border-box;background:var(--wall)}
 body{
   height:100%;margin:0;overflow:hidden;overscroll-behavior:none;
   font-family:var(--body);font-size:16px;color:var(--paper);
@@ -148,7 +148,7 @@ button:focus-visible,.btn:focus-within{outline:3px solid var(--wood-hi);outline-
   background:linear-gradient(180deg,rgba(255,255,255,.26),rgba(255,255,255,.10));box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 8px 18px rgba(0,0,0,.25)}
 .arrow{position:relative;width:34px;height:calc(var(--slot) + 8px);border-radius:12px;display:grid;place-items:center;color:#fff;flex:none}
 .arrow svg{width:20px;height:20px}
-#tray{position:relative;flex:1;min-width:0;display:flex;gap:4px;align-items:center;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;
+#tray{position:relative;flex:1;min-width:0;display:flex;gap:4px;align-items:center;overflow-x:auto;overflow-y:hidden;overscroll-behavior:contain;touch-action:pan-x;
   height:calc(var(--slot) + 16px);padding:0 4px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.35) transparent}
 .slot{flex:none;width:var(--slot);height:var(--slot);display:grid;place-items:center;touch-action:pan-x;cursor:grab;border-radius:10px}
 .slot:hover{background:rgba(255,255,255,.08)}
@@ -576,6 +576,8 @@ function looseAt(x, y){
 
 /* ---------- pointer input ---------- */
 let pend = null, drag = null;
+/* is this swipe meant for scrolling the tray? a slanted pull towards the board still picks the piece up */
+const sideways = (dx, dy) => Math.abs(dx) > Math.abs(dy) * 2;
 tray.addEventListener('pointerdown', e => {
   const slot = e.target.closest('.slot'); if (!slot || drag || pend || e.button > 0) return;
   audioInit();
@@ -593,7 +595,7 @@ window.addEventListener('pointermove', e => {
   if (pend && e.pointerId === pend.id){
     const dx = e.clientX - pend.x0, dy = e.clientY - pend.y0;
     if (Math.hypot(dx, dy) < 8) return;
-    if (pend.from === 'tray' && pend.type !== 'mouse' && Math.abs(dx) > Math.abs(dy) * 1.3){ pend = null; return; }
+    if (pend.from === 'tray' && pend.type !== 'mouse' && sideways(dx, dy)){ pend = null; return; }
     startDrag(e);
   }
 }, { passive: false });
@@ -602,9 +604,17 @@ window.addEventListener('pointerup', e => {
   if (drag && e.pointerId === drag.id) drop();
 });
 window.addEventListener('pointercancel', e => { if (pend && e.pointerId === pend.id) pend = null; if (drag && e.pointerId === drag.id) cancelDrag(); });
+/* at the end of the tray a further swipe must do nothing: some browsers take it as "back" and leave the page */
+let trayX0 = null;
+tray.addEventListener('touchstart', e => { trayX0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+tray.addEventListener('touchmove', e => {
+  if (trayX0 == null || !e.cancelable || !e.touches[0]) return;
+  const dx = e.touches[0].clientX - trayX0;
+  if (dx > 0 ? tray.scrollLeft <= 0 : dx < 0 && tray.scrollLeft >= tray.scrollWidth - tray.clientWidth - 1) e.preventDefault();
+}, { passive: false });
 document.addEventListener('touchmove', e => {
   if (drag){ e.preventDefault(); return; }
-  if (pend && e.touches[0]){ const t = e.touches[0]; if (pend.from === 'loose' || Math.abs(t.clientY - pend.y0) > Math.abs(t.clientX - pend.x0)) e.preventDefault(); }
+  if (pend && e.touches[0]){ const t = e.touches[0]; const dx = t.clientX - pend.x0, dy = t.clientY - pend.y0; if (pend.from === 'loose' || (Math.hypot(dx, dy) >= 6 && !sideways(dx, dy))) e.preventDefault(); }
 }, { passive: false });
 
 function turn(p){
@@ -667,7 +677,7 @@ function toTray(p, before){
 /* snap: center close to its home and rotated upright */
 function snap(p, bx, by){
   if (p.rot !== 0) return false;
-  const hx = (p.c + .5) * S.cw, hy = (p.r + .5) * S.ch, thr = Math.max(18, Math.min(S.cw, S.ch) * .4);
+  const hx = (p.c + .5) * S.cw, hy = (p.r + .5) * S.ch, thr = Math.min(Math.max(18, Math.min(S.cw, S.ch) * .4), Math.min(S.cw, S.ch) * .5);
   if (Math.hypot(bx - hx, by - hy) >= thr) return false;
   p.where = 'placed'; p.el.className = 'piece placed'; sizeFor(p);
   p.el.style.transition = 'none'; p.el.style.transform = `translate(${bx - hx}px, ${by - hy}px)`; placedEl.appendChild(p.el);

@@ -45,6 +45,7 @@ html = f'''<!doctype html>
 {r('draw-guess.js')}
 {r('word-chain.js')}
 {r('cafe.js')}
+{r('album.js')}
 {r('lobby.js')}
 }})();
 </script>

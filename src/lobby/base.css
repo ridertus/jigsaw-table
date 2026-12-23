@@ -13,7 +13,7 @@
 }
 @media (max-height:520px), (max-width:560px){ :root{ --slot:62px; --tool:44px; } }
 *{box-sizing:border-box}
-html{height:100%;box-sizing:border-box;background:var(--wall)}
+html{height:100%;overscroll-behavior:none;box-sizing:border-box;background:var(--wall)}
 body{
   height:100%;margin:0;overflow:hidden;overscroll-behavior:none;
   font-family:var(--body);font-size:16px;color:var(--paper);
@@ -115,7 +115,7 @@ button:focus-visible,.btn:focus-within{outline:3px solid var(--wood-hi);outline-
 #dragLayer{position:fixed;inset:0;pointer-events:none;z-index:60}
 
 #tools{display:flex;flex-direction:column;justify-content:center;gap:12px;padding-right:env(safe-area-inset-right,0px)}
-.tool{width:var(--tool);height:var(--tool);border-radius:50%;background:#fff;color:var(--mint);display:grid;place-items:center;
+.tool{flex:none;width:var(--tool);height:var(--tool);border-radius:50%;background:#fff;color:var(--mint);display:grid;place-items:center;
   box-shadow:0 4px 0 #bfe3dd,0 8px 14px rgba(0,0,0,.25);transition:transform .08s,background .15s}
 .tool:active{transform:translateY(2px)}
 .tool svg{width:55%;height:55%}
@@ -130,9 +130,9 @@ button:focus-visible,.btn:focus-within{outline:3px solid var(--wood-hi);outline-
   background:linear-gradient(180deg,rgba(255,255,255,.26),rgba(255,255,255,.10));box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 8px 18px rgba(0,0,0,.25)}
 .arrow{position:relative;width:34px;height:calc(var(--slot) + 8px);border-radius:12px;display:grid;place-items:center;color:#fff;flex:none}
 .arrow svg{width:20px;height:20px}
-#tray{position:relative;flex:1;min-width:0;display:flex;gap:4px;align-items:center;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;
+#tray{position:relative;flex:1;min-width:0;display:flex;gap:4px;align-items:center;overflow-x:auto;overflow-y:hidden;overscroll-behavior:contain;touch-action:pan-x;
   height:calc(var(--slot) + 16px);padding:0 4px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.35) transparent}
-.slot{flex:none;width:var(--slot);height:var(--slot);display:grid;place-items:center;touch-action:none;cursor:grab;border-radius:10px}
+.slot{flex:none;width:var(--slot);height:var(--slot);display:grid;place-items:center;touch-action:pan-x;cursor:grab;border-radius:10px}
 .slot:hover{background:rgba(255,255,255,.08)}
 .slot.gone{display:none}
 .slot.back{animation:pop .35s ease-out}

@@ -79,7 +79,7 @@
     </button>
     <div class="pill"><span class="n" id="prog">0 / 0</span> ชิ้น</div>
     <div class="spacer"></div>
-    <button class="invite" id="newPuzzleBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg><span>รูปใหม่</span></button>
+    <button class="invite" id="newPuzzleBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12v5a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h6"/><path d="M18 2v7M14.5 5.5h7"/><path d="M4 17l5-5 7 7"/></svg><span>รูปใหม่</span></button>
     <div class="pill time"><span class="n" id="time">00:00</span></div>
   </header>
   <main class="stage">
@@ -95,7 +95,8 @@
             <div class="big">ต่อเสร็จแล้ว!</div>
             <p id="doneInfo"></p>
             <div class="row" style="justify-content:center">
-              <button class="btn primary" id="againBtn">ต่อรูปใหม่</button>
+              <button class="btn primary" id="doneSave" hidden>บันทึกลงอัลบั้ม</button>
+              <button class="btn soft" id="againBtn">ต่อรูปใหม่</button>
               <button class="btn soft" id="viewBtn">ดูภาพเต็ม</button>
             </div>
           </div>
@@ -188,6 +189,7 @@
     <div class="head">
       <h1>รูปใหม่บนโต๊ะ</h1>
       <p id="setupWarn" hidden></p>
+      <button class="btn soft" id="warnSave" type="button" hidden>บันทึกรูปเดิมลงอัลบั้มก่อน</button>
     </div>
     <div class="setup-grid">
       <div class="prev-wrap" id="prevWrap"><canvas id="prev" aria-label="ตัวอย่างรูปพร้อมรอยตัดชิ้น"></canvas></div>
@@ -210,10 +212,26 @@
           <button class="btn soft" id="setupCancel">ยกเลิก</button>
           <button class="btn primary" id="startBtn" style="flex:1">วางบนโต๊ะ</button>
         </div>
-        <p class="note">รูปจะเก็บไว้บนเซิร์ฟเวอร์ของเกม ทุกคนที่เข้าห้องนั่งเล่นจะเห็นรูปนี้</p>
+        <p class="note" id="setupNote">รูปจะเก็บไว้บนเซิร์ฟเวอร์ของเกม ทุกคนที่เข้าห้องนั่งเล่นจะเห็นรูปนี้</p>
       </div>
     </div>
   </div></div>
+</section>
+
+<!-- album: only pictures someone chose to save -->
+<section id="album" class="sheet-bg" hidden>
+  <div class="ib al" role="dialog" aria-labelledby="alTitle">
+    <div class="ib-head"><h2 id="alTitle">อัลบั้มรูป</h2><button class="round sm" id="alClose" aria-label="ปิด"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p class="note" id="alNote">เก็บเฉพาะรูปที่กดบันทึก รูปอื่นถูกลบเมื่อเปลี่ยนรูปบนโต๊ะ</p>
+    <div class="al-grid" id="alGrid"></div>
+    <div class="al-view" id="alView" hidden>
+      <img id="alImg" alt="รูปที่บันทึกไว้">
+      <p class="note" id="alInfo"></p>
+      <div class="row"><button class="btn primary" id="alPlay" style="flex:1"></button><button class="btn soft" id="alGet">ดาวน์โหลด</button></div>
+      <div class="row"><button class="btn soft" id="alBack" style="flex:1">กลับไปที่อัลบั้ม</button><button class="btn soft al-del" id="alDel">ลบรูป</button></div>
+    </div>
+    <p class="err" id="alErr" role="alert"></p>
+  </div>
 </section>
 
 <!-- radio -->
@@ -248,6 +266,7 @@
     <div class="ib-head"><h2 id="tgTitle">โต๊ะเกม</h2><button class="round sm" id="tgClose" aria-label="ปิด"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <p class="note">ใครก็สลับเกมได้ ทุกคนในห้องจะเห็นโต๊ะเปลี่ยนพร้อมกัน</p>
     <div class="tg-list" id="tgList"></div>
+    <button class="btn soft" id="albumBtn" type="button" hidden>อัลบั้มรูปที่บันทึกไว้</button>
   </div>
 </section>
 <section id="weather" class="sheet-bg" hidden>

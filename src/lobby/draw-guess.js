@@ -387,6 +387,7 @@ function dgApplyState(st, first){
   const roundChanged = !prev || prev.round !== st.round_no;
   const statusChanged = !prev || prev.status !== st.status;
   if (roundChanged){ dgResetRound(false); DG.mine = []; }
+  else if (statusChanged && st.status !== 'drawing') dgDropInk();
   if (!prev || roundChanged || statusChanged || prev.solved !== mySolved){ DG.chatReset = true; dgFetchChat(true); }
   if (roundChanged || (statusChanged && st.status === 'drawing')) dgFetchStrokes();
   if (prev && prev.status === 'waiting' && st.status === 'drawing' && !DG.visible){ dgShowRoom(); toast('เกมเริ่มแล้ว!'); }
@@ -399,7 +400,8 @@ function dgApplyState(st, first){
 
 /* ============================ วาดหน้าจอ ============================ */
 const dgIsDrawer = () => !!DG.room && DG.room.status === 'drawing' && DG.room.drawer_id === ME.id;
-const dgCanDraw = () => dgIsDrawer() && !DG.busy;
+const dgMsLeft = () => DG.room && DG.room.ends_at ? Date.parse(DG.room.ends_at) - dgNow() : Infinity;
+const dgCanDraw = () => dgIsDrawer() && !DG.busy && dgMsLeft() > 500;
 function dgMe(){ return DG.room && (DG.room.players || []).find(p => p.player_id === ME.id); }
 function dgSettingChips(s){
   const chips = [];
@@ -503,6 +505,7 @@ function dgTick(){
   else {
     const left = Math.max(0, Math.ceil((Date.parse(r.ends_at) - dgNow()) / 1000));
     clock.textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'); clock.classList.toggle('low', left <= 10);
+    if (DG.cur && dgMsLeft() < 900) dgSettleInk();
     if (left <= 0 && !DG.busy && Date.now() - DG.lastAway > 2500){ DG.lastAway = Date.now(); dgFinishRound('timeout'); return; }
   }
   const drawer = (r.players || []).find(p => p.player_id === r.drawer_id);
@@ -678,6 +681,20 @@ function dgFlushLive(force){
   const s = DG.cur.stroke, pts = DG.pending.splice(0); DG.lastLiveAt = now;
   dgBroadcast('live', { round: DG.room.round_no, id: s.id, color: s.color, width: s.width, erase: s.erase, pts });
 }
+/* the round ended while the last stroke was on its way: nothing went wrong, so say nothing */
+const dgTooLate = e => /ไม่มีสิทธิ์(วาด|ลบ)ในรอบนี้/.test(dgError(e));
+/* finish whatever the pen is doing (called just before time runs out, so the last stroke is kept) */
+function dgSettleInk(){
+  const c = DG.cur; if (!c) return;
+  if (c.type === 'sweep'){ DG.cur = null; dgCommitSweep(c); } else { dgFlushLive(true); DG.cur = null; dgSaveStroke(c.stroke); }
+  dgRequestRender();
+}
+/* the round is over (everyone guessed it, skipped, time's up): drop the unfinished stroke */
+function dgDropInk(){
+  const c = DG.cur; DG.cur = null; DG.pending = []; if (!c) return;
+  if (c.type === 'sweep'){ c.gone.forEach(id => DG.hidden.delete(id)); DG.inkDirty = true; } else DG.live.delete(c.stroke.id);
+  dgRequestRender();
+}
 async function dgSaveStroke(s){
   const round = DG.room ? DG.room.round_no : 0, roomId = DG.roomId;
   if (s.points.length < 4){ DG.live.delete(s.id); dgRequestRender(); return; }
@@ -688,7 +705,7 @@ async function dgSaveStroke(s){
     DG.strokes.set(s.id, body); if (!DG.order.includes(s.id)) DG.order.push(s.id);
     DG.own.set(s.id, Date.now()); DG.mine.push(s.id); DG.live.delete(s.id); DG.inkDirty = true;
     dgBroadcast('sdone', { round, id: s.id }); dgRenderTools(); dgRequestRender();
-  } catch (e){ DG.live.delete(s.id); dgRequestRender(); dgBroadcast('sdone', { round, id: s.id, failed: true }); toast('บันทึกเส้นไม่สำเร็จ: ' + dgError(e)); }
+  } catch (e){ DG.live.delete(s.id); dgRequestRender(); dgBroadcast('sdone', { round, id: s.id, failed: true }); if (!dgTooLate(e)) toast('บันทึกเส้นไม่สำเร็จ: ' + dgError(e)); }
 }
 
 /* ---------- ถังสี ----------
@@ -784,7 +801,7 @@ async function dgCommitSweep(c){
     ids.forEach(id => { DG.strokes.delete(id); DG.hidden.delete(id); DG.own.delete(id); }); DG.order = DG.order.filter(id => !ids.includes(id));
     DG.mine = DG.mine.filter(id => !ids.includes(id)); DG.inkDirty = true;
     dgBroadcast('sdel', { round, ids }); dgRenderTools(); dgRequestRender();
-  } catch (e){ ids.forEach(id => DG.hidden.delete(id)); DG.inkDirty = true; dgRequestRender(); toast('ลบเส้นไม่สำเร็จ: ' + dgError(e)); }
+  } catch (e){ ids.forEach(id => DG.hidden.delete(id)); DG.inkDirty = true; dgRequestRender(); if (!dgTooLate(e)) toast('ลบเส้นไม่สำเร็จ: ' + dgError(e)); }
 }
 async function dgUndo(){
   if (!dgCanDraw()) return;
@@ -796,7 +813,7 @@ async function dgUndo(){
     await dgRpc('dg3_delete_strokes', { p_room_id: DG.roomId, p_round_no: round, p_player_id: ME.id, p_ids: [id] });
     DG.strokes.delete(id); DG.hidden.delete(id); DG.order = DG.order.filter(x => x !== id); DG.inkDirty = true;
     dgBroadcast('sdel', { round, ids: [id] }); dgRequestRender();
-  } catch (e){ DG.hidden.delete(id); DG.mine.push(id); DG.inkDirty = true; dgRenderTools(); dgRequestRender(); toast(dgError(e)); }
+  } catch (e){ DG.hidden.delete(id); DG.mine.push(id); DG.inkDirty = true; dgRenderTools(); dgRequestRender(); if (!dgTooLate(e)) toast(dgError(e)); }
 }
 async function dgClearCanvas(){
   if (!dgCanDraw() || !DG.order.length) return;

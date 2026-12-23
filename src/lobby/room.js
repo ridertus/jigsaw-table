@@ -179,7 +179,7 @@ function strollTo(id){
 }
 
 /* ----- frame ----- */
-let lastT = performance.now();
+let lastT = performance.now(), lastPaint = 0;
 function uiInsets(){
   const H = roomCv.clientHeight, top = $('.topbar').getBoundingClientRect().bottom + 6;
   let bottom = 0; document.querySelectorAll('.chatpanel,.dock').forEach(el => { const r = el.getBoundingClientRect(); if (r.height) bottom = Math.max(bottom, H - r.top); });
@@ -189,7 +189,7 @@ let insets = { top: 60, bottom: 120 }, insetT = 0;
 function frame(t){
   const dt = Math.min(.05, (t - lastT) / 1000); lastT = t;
   const W = roomCv.clientWidth, H = roomCv.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
-  if (roomCv.width !== Math.round(W * dpr) || roomCv.height !== Math.round(H * dpr)){ roomCv.width = Math.round(W * dpr); roomCv.height = Math.round(H * dpr); }
+  if (roomCv.width !== Math.round(W * dpr) || roomCv.height !== Math.round(H * dpr)){ roomCv.width = Math.round(W * dpr); roomCv.height = Math.round(H * dpr); lastPaint = 0; }
   if (t - insetT > 500){ insetT = t; insets = uiInsets(); }
   const TW = LW + PAD * 2, TH = LH + PAD * 2, wide = W > 760;
   // on wide screens the panels float over the room's front edge (like a game HUD); on phones the room sits between them
@@ -208,6 +208,9 @@ function frame(t){
   else { const target = clamp(W / 2 - ((Room.me ? Room.me.x : LW / 2) + PAD) * s, W - rw, 0); Room.cam += (target - Room.cam) * Math.min(1, dt * 6); fx = Room.cam; }
   Room.ox = fx + PAD * s; Room.oy = top + Math.max(0, (availH - rh) / 2) + PAD * s;
   placeTv();
+  // behind the puzzle the room is only a dim backdrop, and behind the drawing board it can't be seen: people keep moving, but repaint rarely
+  const dim = document.body.classList.contains('draw-open') ? 1000 : document.body.classList.contains('puzzle-open') ? 250 : 0;
+  if (dim && t - lastPaint < dim){ requestAnimationFrame(frame); return; } lastPaint = t;
   const g = rg; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingEnabled = false;
   g.fillStyle = '#140d10'; g.fillRect(0, 0, W, H);
   g.save(); g.translate(Math.round(Room.ox), Math.round(Room.oy)); g.scale(s, s);

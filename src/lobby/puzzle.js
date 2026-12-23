@@ -4,7 +4,7 @@ function startGame(room, canvas, rows){
   S.created = Date.parse(room.created_at); S.doneAt = room.done_at ? Date.parse(room.done_at) : null; S.doneShown = false;
   $('#ghost').src = $('#full').src = $('#refImg').src = room.image;
   placedEl.innerHTML = ''; looseEl.innerHTML = ''; remoteEl.innerHTML = ''; tray.innerHTML = '';
-  $('#done').hidden = true; $('#full').classList.remove('show');
+  $('#done').hidden = true; $('#full').classList.remove('show'); renderSaveBtns();
   board.querySelectorAll('.conf').forEach(n => n.remove());
   S.pieces = [];
   for (let r = 0; r < S.rows; r++) for (let c = 0; c < S.cols; c++){
@@ -94,6 +94,9 @@ function show(p, sound){
 }
 function posTag(p){ if (p.tag && p.rpos){ p.tag.style.left = p.rpos.fx * S.W + 'px'; p.tag.style.top = (p.rpos.fy * S.H - p.ph / 2 + S.pad * .5) + 'px'; } }
 
+/* how close to home a piece must land. Never more than half a cell, or a drop on the neighbouring cell would lock in */
+const snapRange = () => { const c = Math.min(S.cw, S.ch); return Math.min(Math.max(18, c * .4), c * .5); };
+
 /* ---------- hit test for pieces resting on the board ---------- */
 function looseAt(x, y){
   const br = board.getBoundingClientRect(), bx = x - br.left, by = y - br.top;
@@ -110,6 +113,8 @@ function looseAt(x, y){
 
 /* ---------- pointer input ---------- */
 let pend = null, drag = null;
+/* is this swipe meant for scrolling the tray? a slanted pull towards the board still picks the piece up */
+const sideways = (dx, dy) => Math.abs(dx) > Math.abs(dy) * 2;
 
 /* Capture on the stable interaction container before the piece is moved to dragLayer. */
 function capturePointer(e){
@@ -147,6 +152,8 @@ window.addEventListener('pointermove', e => {
   if (pend && e.pointerId === pend.id){
     const dx = e.clientX - pend.x0, dy = e.clientY - pend.y0;
     if (Math.hypot(dx, dy) < 8) return;
+    // a sideways swipe on the tray scrolls it (the browser does the scrolling); only pulling up picks a piece
+    if (pend.from === 'tray' && pend.type !== 'mouse' && sideways(dx, dy)){ clearPending(); return; }
     if (pend.p.holder){ clearPending(); return; }
     startDrag(e);
   }
@@ -163,9 +170,17 @@ document.addEventListener('lostpointercapture', e => {
   if (pend && e.pointerId === pend.id && e.target === pend.captureTarget) clearPending();
   else if (drag && e.pointerId === drag.id && e.target === drag.captureTarget) cancelDrag(false);
 });
+/* at the end of the tray a further swipe must do nothing: some browsers take it as "back" and leave the page */
+let trayX0 = null;
+tray.addEventListener('touchstart', e => { trayX0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+tray.addEventListener('touchmove', e => {
+  if (trayX0 == null || !e.cancelable || !e.touches[0]) return;
+  const dx = e.touches[0].clientX - trayX0;
+  if (dx > 0 ? tray.scrollLeft <= 0 : dx < 0 && tray.scrollLeft >= tray.scrollWidth - tray.clientWidth - 1) e.preventDefault();
+}, { passive: false });
 document.addEventListener('touchmove', e => {
   if (drag){ e.preventDefault(); return; }
-  if (pend && e.touches[0]){ const t = e.touches[0]; if (pend.from === 'loose' || Math.abs(t.clientY - pend.y0) > 8) e.preventDefault(); }
+  if (pend && e.touches[0]){ const t = e.touches[0]; const dx = t.clientX - pend.x0, dy = t.clientY - pend.y0; if (pend.from === 'loose' || (Math.hypot(dx, dy) >= 6 && !sideways(dx, dy))) e.preventDefault(); }
 }, { passive: false });
 
 /* Pointer Events are primary; touchend is a fallback for Safari versions that omit pointerup. */
@@ -184,7 +199,8 @@ function startDrag(e){
   const pending = pend, p = pending.p, from = pending.from;
   const rect = p.el.getBoundingClientRect();
   drag = { p, from, id: pending.id, captureTarget: pending.captureTarget, x: e.clientX, y: e.clientY, gx: 0, gy: 0, sent: 0, finishing: false };
-  if (from === 'tray'){
+  if (from === 'tray' && pending.type !== 'mouse') drag.gy = clamp(p.ph * .45, 34, 70); // float above the finger so it isn't covered
+  else if (from === 'tray'){
     drag.gx = pending.x0 - (rect.left + rect.width / 2);
     drag.gy = pending.y0 - (rect.top + rect.height / 2);
   } else { const br = board.getBoundingClientRect(); drag.gx = pending.x0 - (br.left + p.srv.fx * S.W); drag.gy = pending.y0 - (br.top + p.srv.fy * S.H); }
@@ -218,19 +234,13 @@ function dropPuzzle(){
   active.finishing = true;
   const p = active.p, shelf = $('.shelf').getBoundingClientRect();
   const { bx, by } = dragPos();
-  console.log('[JIGSAW DROP CHECK]', {
-  pointerY: active.y,
-  shelfTop: shelf.top,
-  bx,
-  by,
-  boardWidth: S.W,
-  boardHeight: S.H
-  });
   let res, snapped = false;
-  if (active.y > shelf.top + 4) res = { ...p.srv, state: 'tray' };
+  // the piece floats above the finger, so for the bottom row the finger may already be over the tray: a piece that is home always wins
+  const hx = (p.c + .5) * S.cw, hy = (p.r + .5) * S.ch, home = p.srv.rot === 0 && Math.hypot(bx - hx, by - hy) < snapRange();
+  const inShelf = active.y - shelf.top;
+  if (!home && (inShelf > 24 || (inShelf > 4 && by > S.H))) res = { ...p.srv, state: 'tray' };
   else {
-    const hx = (p.c + .5) * S.cw, hy = (p.r + .5) * S.ch, thr = Math.max(18, Math.min(S.cw, S.ch) * .4);
-    if (p.srv.rot === 0 && Math.hypot(bx - hx, by - hy) < thr){ res = { state: 'placed', fx: hx / S.W, fy: hy / S.H, rot: 0 }; snapped = true; }
+    if (home){ res = { state: 'placed', fx: hx / S.W, fy: hy / S.H, rot: 0 }; snapped = true; }
     else res = { state: 'loose', fx: clamp(bx, 0, S.W) / S.W, fy: clamp(by, 0, S.H) / S.H, rot: p.srv.rot };
   }
   endDrag();
@@ -259,7 +269,7 @@ function turn(p){
   const rot = (p.srv.rot + 1) % 4;
   p.srv = { ...p.srv, rot };
   if (p.srv.state === 'loose' && rot === 0){
-    const hx = (p.c + .5) * S.cw, hy = (p.r + .5) * S.ch, thr = Math.max(18, Math.min(S.cw, S.ch) * .4);
+    const hx = (p.c + .5) * S.cw, hy = (p.r + .5) * S.ch, thr = snapRange();
     if (Math.hypot(p.srv.fx * S.W - hx, p.srv.fy * S.H - hy) < thr) p.srv = { state: 'placed', fx: hx / S.W, fy: hy / S.H, rot: 0 };
   }
   sfxTurn(); show(p, true); sendRelease(p); write(p); updateProg(); checkDone();
@@ -274,12 +284,6 @@ async function write(p){
   try {
     const { data, error } = await sb.rpc('move_piece', { p_room: code, p_pass: S.pass, p_id: p.id, p_state: s.state, p_fx: s.fx, p_fy: s.fy, p_rot: s.rot });
     ok = !error && data === true;
-    console.log('[JIGSAW RPC]', {
-      requestedState: s.state,
-      data,
-      error,
-      accepted: ok
-    });
     if (error) toast('บันทึกชิ้นนี้ไม่สำเร็จ ลองเช็กอินเทอร์เน็ต');
   } catch(e){ toast('บันทึกชิ้นนี้ไม่สำเร็จ ลองเช็กอินเทอร์เน็ต'); }
   p.inflight--;

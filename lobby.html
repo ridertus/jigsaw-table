@@ -29,7 +29,7 @@
 }
 @media (max-height:520px), (max-width:560px){ :root{ --slot:62px; --tool:44px; } }
 *{box-sizing:border-box}
-html{height:100%;box-sizing:border-box;background:var(--wall)}
+html{height:100%;overscroll-behavior:none;box-sizing:border-box;background:var(--wall)}
 body{
   height:100%;margin:0;overflow:hidden;overscroll-behavior:none;
   font-family:var(--body);font-size:16px;color:var(--paper);
@@ -131,7 +131,7 @@ button:focus-visible,.btn:focus-within{outline:3px solid var(--wood-hi);outline-
 #dragLayer{position:fixed;inset:0;pointer-events:none;z-index:60}
 
 #tools{display:flex;flex-direction:column;justify-content:center;gap:12px;padding-right:env(safe-area-inset-right,0px)}
-.tool{width:var(--tool);height:var(--tool);border-radius:50%;background:#fff;color:var(--mint);display:grid;place-items:center;
+.tool{flex:none;width:var(--tool);height:var(--tool);border-radius:50%;background:#fff;color:var(--mint);display:grid;place-items:center;
   box-shadow:0 4px 0 #bfe3dd,0 8px 14px rgba(0,0,0,.25);transition:transform .08s,background .15s}
 .tool:active{transform:translateY(2px)}
 .tool svg{width:55%;height:55%}
@@ -146,9 +146,9 @@ button:focus-visible,.btn:focus-within{outline:3px solid var(--wood-hi);outline-
   background:linear-gradient(180deg,rgba(255,255,255,.26),rgba(255,255,255,.10));box-shadow:inset 0 1px 0 rgba(255,255,255,.5),0 8px 18px rgba(0,0,0,.25)}
 .arrow{position:relative;width:34px;height:calc(var(--slot) + 8px);border-radius:12px;display:grid;place-items:center;color:#fff;flex:none}
 .arrow svg{width:20px;height:20px}
-#tray{position:relative;flex:1;min-width:0;display:flex;gap:4px;align-items:center;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;
+#tray{position:relative;flex:1;min-width:0;display:flex;gap:4px;align-items:center;overflow-x:auto;overflow-y:hidden;overscroll-behavior:contain;touch-action:pan-x;
   height:calc(var(--slot) + 16px);padding:0 4px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.35) transparent}
-.slot{flex:none;width:var(--slot);height:var(--slot);display:grid;place-items:center;touch-action:none;cursor:grab;border-radius:10px}
+.slot{flex:none;width:var(--slot);height:var(--slot);display:grid;place-items:center;touch-action:pan-x;cursor:grab;border-radius:10px}
 .slot:hover{background:rgba(255,255,255,.08)}
 .slot.gone{display:none}
 .slot.back{animation:pop .35s ease-out}
@@ -201,7 +201,7 @@ input{font:inherit}
 .invite{height:40px;padding:0 14px;border-radius:999px;background:var(--mint);color:#fff;font-weight:700;display:flex;align-items:center;gap:6px;box-shadow:0 3px 0 var(--mint-ink)}
 .invite svg{width:18px;height:18px}
 #conn{background:#f6d6a0;color:#6b4a1c}
-@media (max-width:560px){.pill.time{display:none}.invite span{display:none}.invite{padding:0 11px}}
+@media (max-width:560px){.pill.time{display:none}.invite{padding:0 12px}}
 
 #inviteBox{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:rgba(15,40,45,.5);padding:16px}
 .ib{width:min(380px,100%);background:var(--paper);color:var(--ink);border-radius:20px;padding:20px;display:grid;gap:12px;box-shadow:0 20px 40px rgba(0,0,0,.35)}
@@ -393,6 +393,21 @@ body.puzzle-open .mini{top:auto;bottom:calc(var(--chatH) + env(safe-area-inset-b
 /* while puzzling: keep chat above the tray so pieces stay reachable */
 body.puzzle-open .ticker{bottom:calc(var(--chatH) + env(safe-area-inset-bottom,0px) + 120px)}
 
+/* phone held sideways: the top bar becomes a column on the left so the board gets the height */
+@media (max-height:520px) and (orientation:landscape){
+  :root{ --slot:52px; --tool:40px }
+  body.puzzle-open{ --chatH:52px }
+  body.puzzle-open .chatpanel{padding-block:4px calc(4px + env(safe-area-inset-bottom,0px))}
+  #game{grid-template-columns:auto minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;column-gap:12px}
+  #game .bar{flex-direction:column;align-items:flex-start;gap:8px;padding-block:8px 0}
+  #game .bar .spacer{display:none}
+  #game .back{height:38px}
+  #game .stage{padding-top:6px}
+  #game .shelf{grid-column:1 / -1;padding-block:4px}
+  #tools{display:grid;grid-template-columns:auto auto;gap:10px;align-content:center}
+  .tray-count{top:-10px}
+}
+
 /* sheets */
 .sheet-bg{position:fixed;inset:0;z-index:50;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;display:grid;place-items:center;background:rgba(14,38,44,.55);
   padding:calc(env(safe-area-inset-top,0px) + 16px) max(16px, env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 16px) max(16px, env(safe-area-inset-left,0px))}
@@ -462,6 +477,20 @@ input[type=range]{width:100%;accent-color:var(--mint)}
 .cpick[aria-pressed="true"]{background:#fbe3c2;box-shadow:inset 0 0 0 2px var(--accent),0 2px 0 #dccab0}
 @media (max-width:420px){ .charpick{grid-template-columns:repeat(3,minmax(0,1fr))} }
 
+/* album */
+.ib.al{width:min(640px,100%);max-height:calc(100dvh - 32px);overflow-y:auto}
+.al-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
+.al-item{display:grid;gap:4px;padding:6px;border-radius:12px;background:#f6ead8;text-align:center}
+.al-item img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:#e9d9bf;display:block}
+.al-item small{font-size:12px;font-weight:600;color:var(--ink-soft)}
+.al-item.part small{color:#b4532a}
+.al-empty{grid-column:1 / -1;margin:0;padding:24px 8px;text-align:center;color:var(--ink-soft);font-size:14px}
+.al-view{display:grid;gap:12px}
+.al-view img{width:100%;max-height:52dvh;object-fit:contain;border-radius:10px;background:#efe2cb}
+.al-del{color:#9b3029}
+.btn:disabled{opacity:.55;cursor:default}
+#warnSave{justify-self:start;min-height:40px;font-size:14px}
+
 /* shared drawing board */
 #draw{position:fixed;left:0;right:0;top:0;bottom:calc(var(--chatH) + env(safe-area-inset-bottom,0px));z-index:30;background:#fbf5e6;overflow:hidden}
 #drawCv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
@@ -498,6 +527,11 @@ body.draw-open .ticker{bottom:calc(var(--chatH) + env(safe-area-inset-bottom,0px
 .bd-dock[data-dock-side="left"] .bd-palette-bar,.bd-dock[data-dock-side="right"] .bd-palette-bar{flex-wrap:wrap}
 .bd-dock[data-dock-side="left"] .bd-palette-swatches,.bd-dock[data-dock-side="right"] .bd-palette-swatches{flex-basis:100%;max-width:100%}
 .bd-dock[data-dock-side="left"] .bd-recent-row,.bd-dock[data-dock-side="right"] .bd-recent-row{flex-wrap:wrap}
+
+.bd-dock{grid-template-columns:minmax(0,max-content)}
+.bd-dock > *{max-width:100%;box-sizing:border-box}
+@media (max-width:520px){ .bd-title{display:none} .bd-top{gap:6px} .bd-top .round{width:38px;height:38px} }
+@media (max-width:420px){ .bd-tools{gap:0} }
 
 .bd-tools,.bd-opts{display:flex;align-items:center;gap:4px;padding:6px;border-radius:999px;background:var(--paper);box-shadow:0 3px 0 #d9c6a8,0 8px 20px rgba(60,40,20,.18)}
 .bd-opts{flex-wrap:wrap;justify-content:center;border-radius:22px;gap:6px;padding:6px 10px}
@@ -1029,7 +1063,7 @@ body.draw-open .ticker{bottom:calc(var(--chatH) + env(safe-area-inset-bottom,0px
     </button>
     <div class="pill"><span class="n" id="prog">0 / 0</span> ชิ้น</div>
     <div class="spacer"></div>
-    <button class="invite" id="newPuzzleBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg><span>รูปใหม่</span></button>
+    <button class="invite" id="newPuzzleBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12v5a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h6"/><path d="M18 2v7M14.5 5.5h7"/><path d="M4 17l5-5 7 7"/></svg><span>รูปใหม่</span></button>
     <div class="pill time"><span class="n" id="time">00:00</span></div>
   </header>
   <main class="stage">
@@ -1045,7 +1079,8 @@ body.draw-open .ticker{bottom:calc(var(--chatH) + env(safe-area-inset-bottom,0px
             <div class="big">ต่อเสร็จแล้ว!</div>
             <p id="doneInfo"></p>
             <div class="row" style="justify-content:center">
-              <button class="btn primary" id="againBtn">ต่อรูปใหม่</button>
+              <button class="btn primary" id="doneSave" hidden>บันทึกลงอัลบั้ม</button>
+              <button class="btn soft" id="againBtn">ต่อรูปใหม่</button>
               <button class="btn soft" id="viewBtn">ดูภาพเต็ม</button>
             </div>
           </div>
@@ -1138,6 +1173,7 @@ body.draw-open .ticker{bottom:calc(var(--chatH) + env(safe-area-inset-bottom,0px
     <div class="head">
       <h1>รูปใหม่บนโต๊ะ</h1>
       <p id="setupWarn" hidden></p>
+      <button class="btn soft" id="warnSave" type="button" hidden>บันทึกรูปเดิมลงอัลบั้มก่อน</button>
     </div>
     <div class="setup-grid">
       <div class="prev-wrap" id="prevWrap"><canvas id="prev" aria-label="ตัวอย่างรูปพร้อมรอยตัดชิ้น"></canvas></div>
@@ -1160,10 +1196,26 @@ body.draw-open .ticker{bottom:calc(var(--chatH) + env(safe-area-inset-bottom,0px
           <button class="btn soft" id="setupCancel">ยกเลิก</button>
           <button class="btn primary" id="startBtn" style="flex:1">วางบนโต๊ะ</button>
         </div>
-        <p class="note">รูปจะเก็บไว้บนเซิร์ฟเวอร์ของเกม ทุกคนที่เข้าห้องนั่งเล่นจะเห็นรูปนี้</p>
+        <p class="note" id="setupNote">รูปจะเก็บไว้บนเซิร์ฟเวอร์ของเกม ทุกคนที่เข้าห้องนั่งเล่นจะเห็นรูปนี้</p>
       </div>
     </div>
   </div></div>
+</section>
+
+<!-- album: only pictures someone chose to save -->
+<section id="album" class="sheet-bg" hidden>
+  <div class="ib al" role="dialog" aria-labelledby="alTitle">
+    <div class="ib-head"><h2 id="alTitle">อัลบั้มรูป</h2><button class="round sm" id="alClose" aria-label="ปิด"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p class="note" id="alNote">เก็บเฉพาะรูปที่กดบันทึก รูปอื่นถูกลบเมื่อเปลี่ยนรูปบนโต๊ะ</p>
+    <div class="al-grid" id="alGrid"></div>
+    <div class="al-view" id="alView" hidden>
+      <img id="alImg" alt="รูปที่บันทึกไว้">
+      <p class="note" id="alInfo"></p>
+      <div class="row"><button class="btn primary" id="alPlay" style="flex:1"></button><button class="btn soft" id="alGet">ดาวน์โหลด</button></div>
+      <div class="row"><button class="btn soft" id="alBack" style="flex:1">กลับไปที่อัลบั้ม</button><button class="btn soft al-del" id="alDel">ลบรูป</button></div>
+    </div>
+    <p class="err" id="alErr" role="alert"></p>
+  </div>
 </section>
 
 <!-- radio -->
@@ -1198,6 +1250,7 @@ body.draw-open .ticker{bottom:calc(var(--chatH) + env(safe-area-inset-bottom,0px
     <div class="ib-head"><h2 id="tgTitle">โต๊ะเกม</h2><button class="round sm" id="tgClose" aria-label="ปิด"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <p class="note">ใครก็สลับเกมได้ ทุกคนในห้องจะเห็นโต๊ะเปลี่ยนพร้อมกัน</p>
     <div class="tg-list" id="tgList"></div>
+    <button class="btn soft" id="albumBtn" type="button" hidden>อัลบั้มรูปที่บันทึกไว้</button>
   </div>
 </section>
 <section id="weather" class="sheet-bg" hidden>
@@ -1643,7 +1696,7 @@ function strollTo(id){
 }
 
 /* ----- frame ----- */
-let lastT = performance.now();
+let lastT = performance.now(), lastPaint = 0;
 function uiInsets(){
   const H = roomCv.clientHeight, top = $('.topbar').getBoundingClientRect().bottom + 6;
   let bottom = 0; document.querySelectorAll('.chatpanel,.dock').forEach(el => { const r = el.getBoundingClientRect(); if (r.height) bottom = Math.max(bottom, H - r.top); });
@@ -1653,7 +1706,7 @@ let insets = { top: 60, bottom: 120 }, insetT = 0;
 function frame(t){
   const dt = Math.min(.05, (t - lastT) / 1000); lastT = t;
   const W = roomCv.clientWidth, H = roomCv.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
-  if (roomCv.width !== Math.round(W * dpr) || roomCv.height !== Math.round(H * dpr)){ roomCv.width = Math.round(W * dpr); roomCv.height = Math.round(H * dpr); }
+  if (roomCv.width !== Math.round(W * dpr) || roomCv.height !== Math.round(H * dpr)){ roomCv.width = Math.round(W * dpr); roomCv.height = Math.round(H * dpr); lastPaint = 0; }
   if (t - insetT > 500){ insetT = t; insets = uiInsets(); }
   const TW = LW + PAD * 2, TH = LH + PAD * 2, wide = W > 760;
   // on wide screens the panels float over the room's front edge (like a game HUD); on phones the room sits between them
@@ -1672,6 +1725,9 @@ function frame(t){
   else { const target = clamp(W / 2 - ((Room.me ? Room.me.x : LW / 2) + PAD) * s, W - rw, 0); Room.cam += (target - Room.cam) * Math.min(1, dt * 6); fx = Room.cam; }
   Room.ox = fx + PAD * s; Room.oy = top + Math.max(0, (availH - rh) / 2) + PAD * s;
   placeTv();
+  // behind the puzzle the room is only a dim backdrop, and behind the drawing board it can't be seen: people keep moving, but repaint rarely
+  const dim = document.body.classList.contains('draw-open') ? 1000 : document.body.classList.contains('puzzle-open') ? 250 : 0;
+  if (dim && t - lastPaint < dim){ requestAnimationFrame(frame); return; } lastPaint = t;
   const g = rg; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingEnabled = false;
   g.fillStyle = '#140d10'; g.fillRect(0, 0, W, H);
   g.save(); g.translate(Math.round(Room.ox), Math.round(Room.oy)); g.scale(s, s);
@@ -2684,7 +2740,7 @@ function startGame(room, canvas, rows){
   S.created = Date.parse(room.created_at); S.doneAt = room.done_at ? Date.parse(room.done_at) : null; S.doneShown = false;
   $('#ghost').src = $('#full').src = $('#refImg').src = room.image;
   placedEl.innerHTML = ''; looseEl.innerHTML = ''; remoteEl.innerHTML = ''; tray.innerHTML = '';
-  $('#done').hidden = true; $('#full').classList.remove('show');
+  $('#done').hidden = true; $('#full').classList.remove('show'); renderSaveBtns();
   board.querySelectorAll('.conf').forEach(n => n.remove());
   S.pieces = [];
   for (let r = 0; r < S.rows; r++) for (let c = 0; c < S.cols; c++){
@@ -2774,6 +2830,9 @@ function show(p, sound){
 }
 function posTag(p){ if (p.tag && p.rpos){ p.tag.style.left = p.rpos.fx * S.W + 'px'; p.tag.style.top = (p.rpos.fy * S.H - p.ph / 2 + S.pad * .5) + 'px'; } }
 
+/* how close to home a piece must land. Never more than half a cell, or a drop on the neighbouring cell would lock in */
+const snapRange = () => { const c = Math.min(S.cw, S.ch); return Math.min(Math.max(18, c * .4), c * .5); };
+
 /* ---------- hit test for pieces resting on the board ---------- */
 function looseAt(x, y){
   const br = board.getBoundingClientRect(), bx = x - br.left, by = y - br.top;
@@ -2790,6 +2849,8 @@ function looseAt(x, y){
 
 /* ---------- pointer input ---------- */
 let pend = null, drag = null;
+/* is this swipe meant for scrolling the tray? a slanted pull towards the board still picks the piece up */
+const sideways = (dx, dy) => Math.abs(dx) > Math.abs(dy) * 2;
 
 /* Capture on the stable interaction container before the piece is moved to dragLayer. */
 function capturePointer(e){
@@ -2827,6 +2888,8 @@ window.addEventListener('pointermove', e => {
   if (pend && e.pointerId === pend.id){
     const dx = e.clientX - pend.x0, dy = e.clientY - pend.y0;
     if (Math.hypot(dx, dy) < 8) return;
+    // a sideways swipe on the tray scrolls it (the browser does the scrolling); only pulling up picks a piece
+    if (pend.from === 'tray' && pend.type !== 'mouse' && sideways(dx, dy)){ clearPending(); return; }
     if (pend.p.holder){ clearPending(); return; }
     startDrag(e);
   }
@@ -2843,9 +2906,17 @@ document.addEventListener('lostpointercapture', e => {
   if (pend && e.pointerId === pend.id && e.target === pend.captureTarget) clearPending();
   else if (drag && e.pointerId === drag.id && e.target === drag.captureTarget) cancelDrag(false);
 });
+/* at the end of the tray a further swipe must do nothing: some browsers take it as "back" and leave the page */
+let trayX0 = null;
+tray.addEventListener('touchstart', e => { trayX0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+tray.addEventListener('touchmove', e => {
+  if (trayX0 == null || !e.cancelable || !e.touches[0]) return;
+  const dx = e.touches[0].clientX - trayX0;
+  if (dx > 0 ? tray.scrollLeft <= 0 : dx < 0 && tray.scrollLeft >= tray.scrollWidth - tray.clientWidth - 1) e.preventDefault();
+}, { passive: false });
 document.addEventListener('touchmove', e => {
   if (drag){ e.preventDefault(); return; }
-  if (pend && e.touches[0]){ const t = e.touches[0]; if (pend.from === 'loose' || Math.abs(t.clientY - pend.y0) > 8) e.preventDefault(); }
+  if (pend && e.touches[0]){ const t = e.touches[0]; const dx = t.clientX - pend.x0, dy = t.clientY - pend.y0; if (pend.from === 'loose' || (Math.hypot(dx, dy) >= 6 && !sideways(dx, dy))) e.preventDefault(); }
 }, { passive: false });
 
 /* Pointer Events are primary; touchend is a fallback for Safari versions that omit pointerup. */
@@ -2864,7 +2935,8 @@ function startDrag(e){
   const pending = pend, p = pending.p, from = pending.from;
   const rect = p.el.getBoundingClientRect();
   drag = { p, from, id: pending.id, captureTarget: pending.captureTarget, x: e.clientX, y: e.clientY, gx: 0, gy: 0, sent: 0, finishing: false };
-  if (from === 'tray'){
+  if (from === 'tray' && pending.type !== 'mouse') drag.gy = clamp(p.ph * .45, 34, 70); // float above the finger so it isn't covered
+  else if (from === 'tray'){
     drag.gx = pending.x0 - (rect.left + rect.width / 2);
     drag.gy = pending.y0 - (rect.top + rect.height / 2);
   } else { const br = board.getBoundingClientRect(); drag.gx = pending.x0 - (br.left + p.srv.fx * S.W); drag.gy = pending.y0 - (br.top + p.srv.fy * S.H); }
@@ -2898,19 +2970,13 @@ function dropPuzzle(){
   active.finishing = true;
   const p = active.p, shelf = $('.shelf').getBoundingClientRect();
   const { bx, by } = dragPos();
-  console.log('[JIGSAW DROP CHECK]', {
-  pointerY: active.y,
-  shelfTop: shelf.top,
-  bx,
-  by,
-  boardWidth: S.W,
-  boardHeight: S.H
-  });
   let res, snapped = false;
-  if (active.y > shelf.top + 4) res = { ...p.srv, state: 'tray' };
+  // the piece floats above the finger, so for the bottom row the finger may already be over the tray: a piece that is home always wins
+  const hx = (p.c + .5) * S.cw, hy = (p.r + .5) * S.ch, home = p.srv.rot === 0 && Math.hypot(bx - hx, by - hy) < snapRange();
+  const inShelf = active.y - shelf.top;
+  if (!home && (inShelf > 24 || (inShelf > 4 && by > S.H))) res = { ...p.srv, state: 'tray' };
   else {
-    const hx = (p.c + .5) * S.cw, hy = (p.r + .5) * S.ch, thr = Math.max(18, Math.min(S.cw, S.ch) * .4);
-    if (p.srv.rot === 0 && Math.hypot(bx - hx, by - hy) < thr){ res = { state: 'placed', fx: hx / S.W, fy: hy / S.H, rot: 0 }; snapped = true; }
+    if (home){ res = { state: 'placed', fx: hx / S.W, fy: hy / S.H, rot: 0 }; snapped = true; }
     else res = { state: 'loose', fx: clamp(bx, 0, S.W) / S.W, fy: clamp(by, 0, S.H) / S.H, rot: p.srv.rot };
   }
   endDrag();
@@ -2939,7 +3005,7 @@ function turn(p){
   const rot = (p.srv.rot + 1) % 4;
   p.srv = { ...p.srv, rot };
   if (p.srv.state === 'loose' && rot === 0){
-    const hx = (p.c + .5) * S.cw, hy = (p.r + .5) * S.ch, thr = Math.max(18, Math.min(S.cw, S.ch) * .4);
+    const hx = (p.c + .5) * S.cw, hy = (p.r + .5) * S.ch, thr = snapRange();
     if (Math.hypot(p.srv.fx * S.W - hx, p.srv.fy * S.H - hy) < thr) p.srv = { state: 'placed', fx: hx / S.W, fy: hy / S.H, rot: 0 };
   }
   sfxTurn(); show(p, true); sendRelease(p); write(p); updateProg(); checkDone();
@@ -2954,12 +3020,6 @@ async function write(p){
   try {
     const { data, error } = await sb.rpc('move_piece', { p_room: code, p_pass: S.pass, p_id: p.id, p_state: s.state, p_fx: s.fx, p_fy: s.fy, p_rot: s.rot });
     ok = !error && data === true;
-    console.log('[JIGSAW RPC]', {
-      requestedState: s.state,
-      data,
-      error,
-      accepted: ok
-    });
     if (error) toast('บันทึกชิ้นนี้ไม่สำเร็จ ลองเช็กอินเทอร์เน็ต');
   } catch(e){ toast('บันทึกชิ้นนี้ไม่สำเร็จ ลองเช็กอินเทอร์เน็ต'); }
   p.inflight--;
@@ -4894,6 +4954,7 @@ function dgApplyState(st, first){
   const roundChanged = !prev || prev.round !== st.round_no;
   const statusChanged = !prev || prev.status !== st.status;
   if (roundChanged){ dgResetRound(false); DG.mine = []; }
+  else if (statusChanged && st.status !== 'drawing') dgDropInk();
   if (!prev || roundChanged || statusChanged || prev.solved !== mySolved){ DG.chatReset = true; dgFetchChat(true); }
   if (roundChanged || (statusChanged && st.status === 'drawing')) dgFetchStrokes();
   if (prev && prev.status === 'waiting' && st.status === 'drawing' && !DG.visible){ dgShowRoom(); toast('เกมเริ่มแล้ว!'); }
@@ -4906,7 +4967,8 @@ function dgApplyState(st, first){
 
 /* ============================ วาดหน้าจอ ============================ */
 const dgIsDrawer = () => !!DG.room && DG.room.status === 'drawing' && DG.room.drawer_id === ME.id;
-const dgCanDraw = () => dgIsDrawer() && !DG.busy;
+const dgMsLeft = () => DG.room && DG.room.ends_at ? Date.parse(DG.room.ends_at) - dgNow() : Infinity;
+const dgCanDraw = () => dgIsDrawer() && !DG.busy && dgMsLeft() > 500;
 function dgMe(){ return DG.room && (DG.room.players || []).find(p => p.player_id === ME.id); }
 function dgSettingChips(s){
   const chips = [];
@@ -5010,6 +5072,7 @@ function dgTick(){
   else {
     const left = Math.max(0, Math.ceil((Date.parse(r.ends_at) - dgNow()) / 1000));
     clock.textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0'); clock.classList.toggle('low', left <= 10);
+    if (DG.cur && dgMsLeft() < 900) dgSettleInk();
     if (left <= 0 && !DG.busy && Date.now() - DG.lastAway > 2500){ DG.lastAway = Date.now(); dgFinishRound('timeout'); return; }
   }
   const drawer = (r.players || []).find(p => p.player_id === r.drawer_id);
@@ -5185,6 +5248,20 @@ function dgFlushLive(force){
   const s = DG.cur.stroke, pts = DG.pending.splice(0); DG.lastLiveAt = now;
   dgBroadcast('live', { round: DG.room.round_no, id: s.id, color: s.color, width: s.width, erase: s.erase, pts });
 }
+/* the round ended while the last stroke was on its way: nothing went wrong, so say nothing */
+const dgTooLate = e => /ไม่มีสิทธิ์(วาด|ลบ)ในรอบนี้/.test(dgError(e));
+/* finish whatever the pen is doing (called just before time runs out, so the last stroke is kept) */
+function dgSettleInk(){
+  const c = DG.cur; if (!c) return;
+  if (c.type === 'sweep'){ DG.cur = null; dgCommitSweep(c); } else { dgFlushLive(true); DG.cur = null; dgSaveStroke(c.stroke); }
+  dgRequestRender();
+}
+/* the round is over (everyone guessed it, skipped, time's up): drop the unfinished stroke */
+function dgDropInk(){
+  const c = DG.cur; DG.cur = null; DG.pending = []; if (!c) return;
+  if (c.type === 'sweep'){ c.gone.forEach(id => DG.hidden.delete(id)); DG.inkDirty = true; } else DG.live.delete(c.stroke.id);
+  dgRequestRender();
+}
 async function dgSaveStroke(s){
   const round = DG.room ? DG.room.round_no : 0, roomId = DG.roomId;
   if (s.points.length < 4){ DG.live.delete(s.id); dgRequestRender(); return; }
@@ -5195,7 +5272,7 @@ async function dgSaveStroke(s){
     DG.strokes.set(s.id, body); if (!DG.order.includes(s.id)) DG.order.push(s.id);
     DG.own.set(s.id, Date.now()); DG.mine.push(s.id); DG.live.delete(s.id); DG.inkDirty = true;
     dgBroadcast('sdone', { round, id: s.id }); dgRenderTools(); dgRequestRender();
-  } catch (e){ DG.live.delete(s.id); dgRequestRender(); dgBroadcast('sdone', { round, id: s.id, failed: true }); toast('บันทึกเส้นไม่สำเร็จ: ' + dgError(e)); }
+  } catch (e){ DG.live.delete(s.id); dgRequestRender(); dgBroadcast('sdone', { round, id: s.id, failed: true }); if (!dgTooLate(e)) toast('บันทึกเส้นไม่สำเร็จ: ' + dgError(e)); }
 }
 
 /* ---------- ถังสี ----------
@@ -5291,7 +5368,7 @@ async function dgCommitSweep(c){
     ids.forEach(id => { DG.strokes.delete(id); DG.hidden.delete(id); DG.own.delete(id); }); DG.order = DG.order.filter(id => !ids.includes(id));
     DG.mine = DG.mine.filter(id => !ids.includes(id)); DG.inkDirty = true;
     dgBroadcast('sdel', { round, ids }); dgRenderTools(); dgRequestRender();
-  } catch (e){ ids.forEach(id => DG.hidden.delete(id)); DG.inkDirty = true; dgRequestRender(); toast('ลบเส้นไม่สำเร็จ: ' + dgError(e)); }
+  } catch (e){ ids.forEach(id => DG.hidden.delete(id)); DG.inkDirty = true; dgRequestRender(); if (!dgTooLate(e)) toast('ลบเส้นไม่สำเร็จ: ' + dgError(e)); }
 }
 async function dgUndo(){
   if (!dgCanDraw()) return;
@@ -5303,7 +5380,7 @@ async function dgUndo(){
     await dgRpc('dg3_delete_strokes', { p_room_id: DG.roomId, p_round_no: round, p_player_id: ME.id, p_ids: [id] });
     DG.strokes.delete(id); DG.hidden.delete(id); DG.order = DG.order.filter(x => x !== id); DG.inkDirty = true;
     dgBroadcast('sdel', { round, ids: [id] }); dgRequestRender();
-  } catch (e){ DG.hidden.delete(id); DG.mine.push(id); DG.inkDirty = true; dgRenderTools(); dgRequestRender(); toast(dgError(e)); }
+  } catch (e){ DG.hidden.delete(id); DG.mine.push(id); DG.inkDirty = true; dgRenderTools(); dgRequestRender(); if (!dgTooLate(e)) toast(dgError(e)); }
 }
 async function dgClearCanvas(){
   if (!dgCanDraw() || !DG.order.length) return;
@@ -6537,6 +6614,116 @@ CF.onBroadcast = function(p){
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', cfBuildUI, { once: true }); else cfBuildUI();
 
+/* ---------- album ----------
+   Only pictures someone chose to save. Everything else is deleted from the server as soon as another picture
+   takes its place on the table (set_puzzle in supabase/album.sql). */
+const Album = { list: [], cur: null };
+/* false until supabase/album.sql has been run: then the album stays hidden and the page behaves as before */
+const albumOn = () => !!(S.room && 'saved_at' in S.room);
+const tableSaved = () => !!(S.room && S.room.saved_at);
+function renderSaveBtns(){
+  const on = albumOn(), saved = tableSaved();
+  $('#albumBtn').hidden = !on; $('#doneSave').hidden = !on;
+  $('#doneSave').disabled = saved; $('#doneSave').textContent = saved ? 'อยู่ในอัลบั้มแล้ว' : 'บันทึกลงอัลบั้ม';
+}
+async function albumSave(){
+  const code = S.code;
+  try {
+    const { data, error } = await sb.rpc('album_save', { p_code: code, p_name: ME.name });
+    if (error || data !== true) throw error || new Error('not on table');
+    if (S.code === code){ S.room.saved_at = new Date().toISOString(); S.room.saved_by = ME.name; }
+    if (S.chan) S.chan.send({ type: 'broadcast', event: 'album', payload: { code, saved: true, by: ME.name } }).catch(() => {});
+    toast('บันทึกลงอัลบั้มแล้ว'); renderSaveBtns(); return true;
+  } catch(e){ toast('บันทึกลงอัลบั้มไม่สำเร็จ ลองใหม่อีกครั้ง'); return false; }
+}
+/* a friend saved or removed a picture: say so, nobody's picture is kept quietly */
+function onAlbum(m){
+  if (!m || !m.code) return;
+  if (m.code === S.code && albumOn()){ S.room.saved_at = m.saved ? new Date().toISOString() : null; S.room.saved_by = m.saved ? m.by : null; renderSaveBtns(); if (!$('#setup').hidden) renderSetupWarn(); }
+  toast(`${m.by || 'เพื่อน'} ${m.saved ? 'บันทึกรูปบนโต๊ะลงอัลบั้ม' : 'ลบรูปออกจากอัลบั้ม'}`);
+  if (!$('#album').hidden && !Album.cur) loadAlbum();
+}
+async function openAlbum(){ $('#tableSheet').hidden = true; $('#album').hidden = false; showAlbumList(); await loadAlbum(); }
+function showAlbumList(){ Album.cur = null; $('#alView').hidden = true; $('#alImg').removeAttribute('src'); $('#alGrid').hidden = $('#alNote').hidden = false; $('#alTitle').textContent = 'อัลบั้มรูป'; $('#alErr').textContent = ''; }
+async function loadAlbum(){
+  const { data, error } = await sb.rpc('album_list');
+  if (error){ $('#alErr').textContent = 'โหลดอัลบั้มไม่สำเร็จ ลองเปิดใหม่อีกครั้ง'; return; }
+  Album.list = data || []; $('#alErr').textContent = '';
+  const box = $('#alGrid'); box.replaceChildren();
+  if (!Album.list.length){ const p = document.createElement('p'); p.className = 'al-empty'; p.textContent = 'ยังไม่มีรูปในอัลบั้ม ต่อเสร็จแล้วกด "บันทึกลงอัลบั้ม" ได้เลย'; box.appendChild(p); return; }
+  Album.list.forEach(it => {
+    const b = document.createElement('button'), im = document.createElement('img'), t = document.createElement('small'); b.type = 'button'; b.className = 'al-item';
+    im.alt = ''; if (/^data:image\//.test(it.thumb || '')) im.src = it.thumb;
+    t.textContent = it.done_at ? `${it.total} ชิ้น` : `ค้างไว้ ${it.placed} / ${it.total}`; if (!it.done_at) b.classList.add('part');
+    b.setAttribute('aria-label', `รูปวันที่ ${albumDate(it.saved_at)} ${t.textContent}`);
+    b.append(im, t); b.onclick = () => openAlbumItem(it); box.appendChild(b);
+  });
+}
+const albumDate = s => new Date(s).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' });
+async function openAlbumItem(it){
+  Album.cur = { it, room: null };
+  $('#alGrid').hidden = $('#alNote').hidden = true; $('#alView').hidden = false; $('#alErr').textContent = ''; $('#alTitle').textContent = 'รูปในอัลบั้ม';
+  if (/^data:image\//.test(it.thumb || '')) $('#alImg').src = it.thumb;
+  $('#alInfo').textContent = `${it.total} ชิ้น${it.rotate ? ' · ระดับยาก' : ''} · ${it.done_at ? 'ต่อเสร็จแล้ว' : `ต่อไปแล้ว ${it.placed} ชิ้น`} · บันทึกโดย ${it.saved_by || 'เพื่อน'} ${albumDate(it.saved_at)}`;
+  const onTable = it.code === L.puzzle;
+  $('#alPlay').textContent = onTable ? 'อยู่บนโต๊ะตอนนี้' : it.done_at ? 'ต่ออีกครั้ง' : 'ต่อจากที่ค้างไว้';
+  $('#alPlay').disabled = $('#alGet').disabled = true;
+  try {
+    const { data } = await sb.rpc('open_room', { p_code: it.code, p_pass: null });
+    if (!Album.cur || Album.cur.it !== it) return;
+    if (!data || data.status !== 'ok') throw 0;
+    Album.cur.room = data.room; $('#alImg').src = data.room.image; $('#alPlay').disabled = onTable; $('#alGet').disabled = false;
+  } catch(e){ if (Album.cur && Album.cur.it === it) $('#alErr').textContent = 'เปิดรูปนี้ไม่ได้ อาจถูกลบไปแล้ว'; }
+}
+/* the picture on the table is about to be replaced; if nobody saved it, it will be gone */
+const okToReplace = () => !albumOn() || !L.puzzle || tableSaved() || confirm('รูปบนโต๊ะตอนนี้ยังไม่ได้บันทึกลงอัลบั้ม ถ้าเปลี่ยนรูป รูปนั้นจะถูกลบถาวร เปลี่ยนเลยไหม?');
+async function putOnTable(code){
+  const { data: ok, error } = await sb.rpc('set_puzzle', { p_code: code });
+  if (error || ok !== true) throw error || new Error('set failed');
+  if (S.chan) S.chan.send({ type: 'broadcast', event: 'puzzle', payload: { code, by: ME.name } }).catch(() => {});
+  await setPuzzle(code, false);
+}
+$('#alPlay').onclick = async () => {
+  const c = Album.cur; if (!c || !c.room || !okToReplace()) return;
+  busy('กำลังวางรูปบนโต๊ะ…');
+  try {
+    let code = c.it.code;
+    if (c.it.done_at){ // play again = a fresh copy with a new cut; the finished one stays in the album
+      const r = c.room, { data, error } = await sb.rpc('create_room', { p_image: r.image, p_thumb: c.it.thumb, p_cols: r.cols, p_rows: r.rows, p_edges: makeEdges(r.cols, r.rows), p_rotate: r.rotate, p_name: 'ห้องนั่งเล่น', p_host: ME.name, p_pass: null });
+      if (error || !data) throw error || new Error('no code'); code = data;
+    }
+    await putOnTable(code); $('#album').hidden = true;
+    if (Table.mode !== 'jigsaw') setTableMode('jigsaw');
+    openPuzzle();
+  } catch(e){ $('#alErr').textContent = 'วางรูปไม่สำเร็จ ลองเช็กอินเทอร์เน็ตแล้วกดใหม่'; }
+  busy();
+};
+$('#alGet').onclick = () => { const c = Album.cur; if (!c || !c.room) return; const a = document.createElement('a'); a.href = c.room.image; a.download = `jigsaw-${c.it.code}.jpg`; document.body.appendChild(a); a.click(); a.remove(); };
+$('#alDel').onclick = async () => {
+  const c = Album.cur; if (!c || !confirm(c.it.code === L.puzzle ? 'เอารูปนี้ออกจากอัลบั้ม? รูปยังอยู่บนโต๊ะ และจะถูกลบเมื่อเปลี่ยนรูป' : 'ลบรูปนี้ออกจากอัลบั้ม? รูปจะถูกลบถาวร เอากลับมาไม่ได้')) return;
+  try {
+    const { data, error } = await sb.rpc('album_remove', { p_code: c.it.code }); if (error || data !== true) throw error || 0;
+    if (S.code === c.it.code && S.room){ S.room.saved_at = null; S.room.saved_by = null; renderSaveBtns(); }
+    if (S.chan) S.chan.send({ type: 'broadcast', event: 'album', payload: { code: c.it.code, saved: false, by: ME.name } }).catch(() => {});
+    showAlbumList(); loadAlbum(); toast('ลบออกจากอัลบั้มแล้ว');
+  } catch(e){ $('#alErr').textContent = 'ลบไม่สำเร็จ ลองใหม่อีกครั้ง'; }
+};
+$('#doneSave').onclick = albumSave;
+$('#albumBtn').onclick = openAlbum;
+$('#alBack').onclick = showAlbumList;
+$('#alClose').onclick = () => { $('#album').hidden = true; };
+$('#album').addEventListener('click', e => { if (e.target.id === 'album') $('#album').hidden = true; });
+$('#warnSave').onclick = async () => { $('#warnSave').disabled = true; await albumSave(); $('#warnSave').disabled = false; renderSetupWarn(); };
+
+/* Esc closes the top-most sheet, then the puzzle (the board and the other games handle their own) */
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !Room.me || !$('#busy').hidden) return;
+  if (e.target.matches && e.target.matches('#chatIn')){ e.target.blur(); return; }
+  const top = ['#enter', '#album', '#setup', '#radio', '#tableSheet', '#settings', '#weather'].find(s => !$(s).hidden);
+  if (top){ $(top).hidden = true; return; }
+  if (!$('#game').hidden && !Board.open) closePuzzle();
+});
+
 /* ---------- chat ---------- */
 const Chat = { list: [] };
 function addMsg(m, fresh){
@@ -6659,7 +6846,11 @@ const Radio = {
   },
   onError(code){
     const msg = (code === 101 || code === 150) ? 'คลิปนี้ไม่อนุญาตให้เปิดในเว็บอื่น ลองคลิปอื่นแทน' : 'เปิดคลิปนี้ไม่ได้';
-    toast(msg); $('#rdErr').textContent = msg;
+    const vid = this.st.vid, more = (this.st.queue || []).length > 0;
+    // a clip that can't be embedded would hold up the queue: one person (first in the list, or the owner) moves it along
+    const leader = [...(S.players || []).map(p => p.key)].sort()[0] || ME.id;
+    if ([2, 100, 101, 150].includes(code) && this.st.playing && this.canControl() && (leader === ME.id || L.mode === 'owner')) this.next(vid);
+    toast(more ? msg.replace(' ลองคลิปอื่นแทน', '') + ' ข้ามไปรายการถัดไป' : msg); $('#rdErr').textContent = msg;
   },
   onState(s){
     if (s === 0 && this.st.vid && this.st.playing){ // ended: the first player in the list moves the queue along
@@ -7005,11 +7196,16 @@ $('#file').addEventListener('change', e => {
   img.src = url;
 });
 $('#sampleBtn').onclick = () => { pick.src = paintSample(); refreshPick(); };
-function openSetup(){
-  const unfinished = S.game && S.code === L.puzzle && !allPlaced();
+function renderSetupWarn(){
+  const has = S.game && S.code === L.puzzle, unfinished = has && !allPlaced(), lose = has && albumOn() && !tableSaved();
   const placed = S.pieces.filter(p => p.srv.state === 'placed').length;
-  $('#setupWarn').hidden = !unfinished;
-  if (unfinished) $('#setupWarn').textContent = `รูปบนโต๊ะตอนนี้ยังต่อไม่เสร็จ (${placed} / ${S.pieces.length} ชิ้น) ถ้าวางรูปใหม่ รูปเดิมจะถูกเก็บไป`;
+  $('#setupWarn').hidden = !unfinished && !lose; $('#warnSave').hidden = !lose;
+  $('#setupWarn').textContent = (unfinished ? `รูปบนโต๊ะตอนนี้ยังต่อไม่เสร็จ (${placed} / ${S.pieces.length} ชิ้น) ` : lose ? 'รูปบนโต๊ะตอนนี้ยังไม่ได้บันทึก ' : '')
+    + (lose ? 'ถ้าวางรูปใหม่ รูปเดิมจะถูกลบถาวร' : albumOn() ? 'รูปเดิมบันทึกอยู่ในอัลบั้มแล้ว กลับมาต่อได้' : 'ถ้าวางรูปใหม่ รูปเดิมจะถูกเก็บไป');
+  if (albumOn()) $('#setupNote').textContent = 'ทุกคนที่เข้าห้องนั่งเล่นจะเห็นรูปนี้ ถ้าไม่มีใครกดบันทึกลงอัลบั้ม รูปจะถูกลบจากเซิร์ฟเวอร์เมื่อเปลี่ยนรูปใหม่';
+}
+function openSetup(){
+  renderSetupWarn();
   $('#setupErr').textContent = ''; $('#setup').hidden = false;
   if (!pick.src){ pick.src = paintSample(); refreshPick(); } else drawPreview();
 }
@@ -7031,10 +7227,7 @@ $('#startBtn').onclick = async () => {
     const { data: code, error } = await sb.rpc('create_room', { p_image: up.url, p_thumb: thumbOf(up.canvas, 240, .7), p_cols: pick.cols, p_rows: pick.rows, p_edges: pick.E,
       p_rotate: $('#rotOpt').checked, p_name: 'ห้องนั่งเล่น', p_host: ME.name, p_pass: null });
     if (error || !code) throw error || new Error('no code');
-    const { data: ok, error: e2 } = await sb.rpc('set_puzzle', { p_code: code });
-    if (e2 || ok !== true) throw e2 || new Error('set failed');
-    if (S.chan) S.chan.send({ type: 'broadcast', event: 'puzzle', payload: { code, by: ME.name } }).catch(() => {});
-    await setPuzzle(code, false);
+    await putOnTable(code);
     busy(); $('#setup').hidden = true; openPuzzle();
   } catch(e){ busy(); $('#setupErr').textContent = 'วางรูปไม่สำเร็จ ลองเช็กอินเทอร์เน็ตแล้วกดใหม่'; }
 };
@@ -7122,6 +7315,7 @@ function connect(){
     .on('broadcast', { event: 'radio_live_anchor' }, mine(anchor => Radio.onLiveAnchor(anchor)))
     .on('broadcast', { event: 'mode' }, mine(m => { L.mode = m.mode; Radio.render(); renderSettings(); }))
     .on('broadcast', { event: 'puzzle' }, mine(m => { if (m.code !== L.puzzle){ const open = !$('#game').hidden; setPuzzle(m.code, true, m.by).then(() => { if (open) openPuzzle(); }); } }))
+    .on('broadcast', { event: 'album' }, mine(onAlbum))
     .on('broadcast', { event: 'weather' }, mine(m => applyWeather(m.w, m.by)))
     .on('broadcast', { event: 'emo' }, mine(onEmoji))
     .on('broadcast', { event: 'typing' }, mine(onTyping))

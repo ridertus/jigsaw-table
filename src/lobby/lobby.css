@@ -156,6 +156,21 @@ body.puzzle-open .mini{top:auto;bottom:calc(var(--chatH) + env(safe-area-inset-b
 /* while puzzling: keep chat above the tray so pieces stay reachable */
 body.puzzle-open .ticker{bottom:calc(var(--chatH) + env(safe-area-inset-bottom,0px) + 120px)}
 
+/* phone held sideways: the top bar becomes a column on the left so the board gets the height */
+@media (max-height:520px) and (orientation:landscape){
+  :root{ --slot:52px; --tool:40px }
+  body.puzzle-open{ --chatH:52px }
+  body.puzzle-open .chatpanel{padding-block:4px calc(4px + env(safe-area-inset-bottom,0px))}
+  #game{grid-template-columns:auto minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;column-gap:12px}
+  #game .bar{flex-direction:column;align-items:flex-start;gap:8px;padding-block:8px 0}
+  #game .bar .spacer{display:none}
+  #game .back{height:38px}
+  #game .stage{padding-top:6px}
+  #game .shelf{grid-column:1 / -1;padding-block:4px}
+  #tools{display:grid;grid-template-columns:auto auto;gap:10px;align-content:center}
+  .tray-count{top:-10px}
+}
+
 /* sheets */
 .sheet-bg{position:fixed;inset:0;z-index:50;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;display:grid;place-items:center;background:rgba(14,38,44,.55);
   padding:calc(env(safe-area-inset-top,0px) + 16px) max(16px, env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 16px) max(16px, env(safe-area-inset-left,0px))}
@@ -224,3 +239,17 @@ input[type=range]{width:100%;accent-color:var(--mint)}
 .cpick small{font-size:11px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .cpick[aria-pressed="true"]{background:#fbe3c2;box-shadow:inset 0 0 0 2px var(--accent),0 2px 0 #dccab0}
 @media (max-width:420px){ .charpick{grid-template-columns:repeat(3,minmax(0,1fr))} }
+
+/* album */
+.ib.al{width:min(640px,100%);max-height:calc(100dvh - 32px);overflow-y:auto}
+.al-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
+.al-item{display:grid;gap:4px;padding:6px;border-radius:12px;background:#f6ead8;text-align:center}
+.al-item img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:#e9d9bf;display:block}
+.al-item small{font-size:12px;font-weight:600;color:var(--ink-soft)}
+.al-item.part small{color:#b4532a}
+.al-empty{grid-column:1 / -1;margin:0;padding:24px 8px;text-align:center;color:var(--ink-soft);font-size:14px}
+.al-view{display:grid;gap:12px}
+.al-view img{width:100%;max-height:52dvh;object-fit:contain;border-radius:10px;background:#efe2cb}
+.al-del{color:#9b3029}
+.btn:disabled{opacity:.55;cursor:default}
+#warnSave{justify-self:start;min-height:40px;font-size:14px}

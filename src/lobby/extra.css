@@ -32,7 +32,7 @@ input{font:inherit}
 .invite{height:40px;padding:0 14px;border-radius:999px;background:var(--mint);color:#fff;font-weight:700;display:flex;align-items:center;gap:6px;box-shadow:0 3px 0 var(--mint-ink)}
 .invite svg{width:18px;height:18px}
 #conn{background:#f6d6a0;color:#6b4a1c}
-@media (max-width:560px){.pill.time{display:none}.invite span{display:none}.invite{padding:0 11px}}
+@media (max-width:560px){.pill.time{display:none}.invite{padding:0 12px}}
 
 #inviteBox{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:rgba(15,40,45,.5);padding:16px}
 .ib{width:min(380px,100%);background:var(--paper);color:var(--ink);border-radius:20px;padding:20px;display:grid;gap:12px;box-shadow:0 20px 40px rgba(0,0,0,.35)}

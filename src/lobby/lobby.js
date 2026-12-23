@@ -120,7 +120,11 @@ const Radio = {
   },
   onError(code){
     const msg = (code === 101 || code === 150) ? 'คลิปนี้ไม่อนุญาตให้เปิดในเว็บอื่น ลองคลิปอื่นแทน' : 'เปิดคลิปนี้ไม่ได้';
-    toast(msg); $('#rdErr').textContent = msg;
+    const vid = this.st.vid, more = (this.st.queue || []).length > 0;
+    // a clip that can't be embedded would hold up the queue: one person (first in the list, or the owner) moves it along
+    const leader = [...(S.players || []).map(p => p.key)].sort()[0] || ME.id;
+    if ([2, 100, 101, 150].includes(code) && this.st.playing && this.canControl() && (leader === ME.id || L.mode === 'owner')) this.next(vid);
+    toast(more ? msg.replace(' ลองคลิปอื่นแทน', '') + ' ข้ามไปรายการถัดไป' : msg); $('#rdErr').textContent = msg;
   },
   onState(s){
     if (s === 0 && this.st.vid && this.st.playing){ // ended: the first player in the list moves the queue along
@@ -466,11 +470,16 @@ $('#file').addEventListener('change', e => {
   img.src = url;
 });
 $('#sampleBtn').onclick = () => { pick.src = paintSample(); refreshPick(); };
-function openSetup(){
-  const unfinished = S.game && S.code === L.puzzle && !allPlaced();
+function renderSetupWarn(){
+  const has = S.game && S.code === L.puzzle, unfinished = has && !allPlaced(), lose = has && albumOn() && !tableSaved();
   const placed = S.pieces.filter(p => p.srv.state === 'placed').length;
-  $('#setupWarn').hidden = !unfinished;
-  if (unfinished) $('#setupWarn').textContent = `รูปบนโต๊ะตอนนี้ยังต่อไม่เสร็จ (${placed} / ${S.pieces.length} ชิ้น) ถ้าวางรูปใหม่ รูปเดิมจะถูกเก็บไป`;
+  $('#setupWarn').hidden = !unfinished && !lose; $('#warnSave').hidden = !lose;
+  $('#setupWarn').textContent = (unfinished ? `รูปบนโต๊ะตอนนี้ยังต่อไม่เสร็จ (${placed} / ${S.pieces.length} ชิ้น) ` : lose ? 'รูปบนโต๊ะตอนนี้ยังไม่ได้บันทึก ' : '')
+    + (lose ? 'ถ้าวางรูปใหม่ รูปเดิมจะถูกลบถาวร' : albumOn() ? 'รูปเดิมบันทึกอยู่ในอัลบั้มแล้ว กลับมาต่อได้' : 'ถ้าวางรูปใหม่ รูปเดิมจะถูกเก็บไป');
+  if (albumOn()) $('#setupNote').textContent = 'ทุกคนที่เข้าห้องนั่งเล่นจะเห็นรูปนี้ ถ้าไม่มีใครกดบันทึกลงอัลบั้ม รูปจะถูกลบจากเซิร์ฟเวอร์เมื่อเปลี่ยนรูปใหม่';
+}
+function openSetup(){
+  renderSetupWarn();
   $('#setupErr').textContent = ''; $('#setup').hidden = false;
   if (!pick.src){ pick.src = paintSample(); refreshPick(); } else drawPreview();
 }
@@ -492,10 +501,7 @@ $('#startBtn').onclick = async () => {
     const { data: code, error } = await sb.rpc('create_room', { p_image: up.url, p_thumb: thumbOf(up.canvas, 240, .7), p_cols: pick.cols, p_rows: pick.rows, p_edges: pick.E,
       p_rotate: $('#rotOpt').checked, p_name: 'ห้องนั่งเล่น', p_host: ME.name, p_pass: null });
     if (error || !code) throw error || new Error('no code');
-    const { data: ok, error: e2 } = await sb.rpc('set_puzzle', { p_code: code });
-    if (e2 || ok !== true) throw e2 || new Error('set failed');
-    if (S.chan) S.chan.send({ type: 'broadcast', event: 'puzzle', payload: { code, by: ME.name } }).catch(() => {});
-    await setPuzzle(code, false);
+    await putOnTable(code);
     busy(); $('#setup').hidden = true; openPuzzle();
   } catch(e){ busy(); $('#setupErr').textContent = 'วางรูปไม่สำเร็จ ลองเช็กอินเทอร์เน็ตแล้วกดใหม่'; }
 };
@@ -583,6 +589,7 @@ function connect(){
     .on('broadcast', { event: 'radio_live_anchor' }, mine(anchor => Radio.onLiveAnchor(anchor)))
     .on('broadcast', { event: 'mode' }, mine(m => { L.mode = m.mode; Radio.render(); renderSettings(); }))
     .on('broadcast', { event: 'puzzle' }, mine(m => { if (m.code !== L.puzzle){ const open = !$('#game').hidden; setPuzzle(m.code, true, m.by).then(() => { if (open) openPuzzle(); }); } }))
+    .on('broadcast', { event: 'album' }, mine(onAlbum))
     .on('broadcast', { event: 'weather' }, mine(m => applyWeather(m.w, m.by)))
     .on('broadcast', { event: 'emo' }, mine(onEmoji))
     .on('broadcast', { event: 'typing' }, mine(onTyping))
